@@ -649,7 +649,7 @@ window.db = window.supabase?.createClient(
   let catalogueToken=0, catalogueIdentity=null, catalogueSignature=null;
   const validRows=(rows,fields)=>Array.isArray(rows)&&rows.length>0&&rows.length<=10&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>x&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(x.id)&&fields.every(f=>typeof x[f]==="string"));
   const validCase=row=>row&&typeof row.id==="string"&&row.id.length<=100&&typeof row.title==="string"&&
-    typeof row.briefing==="string"&&["rookie","investigator"].includes(row.difficulty)&&
+    typeof row.briefing==="string"&&difficulties.has(row.difficulty)&&
     validRows(row.evidence,["name","description"])&&validRows(row.suspects,["name","description","role"]);
 
   async function loadCatalogue(){
@@ -685,7 +685,7 @@ window.db = window.supabase?.createClient(
       for(const row of cases){
         const button=document.createElement("button");
         button.type="button";button.className="level";
-        button.textContent=(row.difficulty==="rookie"?"Rookie: ":"Investigator: ")+row.title;
+        button.textContent=({rookie:"Rookie",investigator:"Investigator",master:"Master Detective"}[row.difficulty])+": "+row.title;
         if(row.resuming)button.textContent+=" ("+row.case_date+")";
         button.onclick=()=>void startCase(row.difficulty,row);
         if(row.resuming){resume.appendChild(button);continue;}
@@ -709,6 +709,8 @@ window.db = window.supabase?.createClient(
     catalogueToken++;
     catalogueSignature=null;
     document.getElementById("resumableCases").replaceChildren();
+    document.getElementById("rankedList").replaceChildren();
+    $("leaderboardCase").replaceChildren();
   }
 
   function showOfficial(result){
@@ -805,8 +807,22 @@ window.db = window.supabase?.createClient(
   };
 
   const originalStartCase=startCase;
+  let selection=0;
   startCase=async function(level,row=null){
-    if(!difficulties.has(level)||(row&&!validCase(row))) return;
+    if(!difficulties.has(level)||(row&&(!validCase(row)||level!==row.difficulty))) return;
+    const requested=++selection;
+    if(row&&row.difficulty==="master"){
+      const before=generation;
+      const identity=catalogueIdentity;
+      const {data,error}=await Promise.resolve(window.db.rpc("daily_case_releases")).catch(()=>({error:true}));
+      if(before!==generation||requested!==selection||identity!==catalogueIdentity) return;
+      if(error||!Array.isArray(data)||!data.some(c=>c.id===row.id&&c.difficulty==="master")){
+        catalogueStatus.textContent="Master Detective isn’t available on this account.";
+        return;
+      }
+      row=data.find(c=>c.id===row.id&&c.difficulty==="master");
+      if(!validCase(row)) return;
+    }
     const previousWrite=flush();
     const ticket=++generation;
     const run={caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false};
