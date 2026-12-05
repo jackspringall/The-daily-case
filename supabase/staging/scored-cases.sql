@@ -43,8 +43,12 @@ begin
    raise exception 'Invalid case action';
  end if;
 
- select * into v_case from public.daily_cases where id=p_case_id and difficulty in ('rookie','investigator')
- and status='published' and published_at<=now();
+ select * into v_case from public.daily_cases c where c.id=p_case_id and c.difficulty in ('rookie','investigator')
+ and c.published_at<=statement_timestamp() and (
+   (c.status='published' and c.case_date=(statement_timestamp() at time zone 'Europe/London')::date)
+   or (c.status in ('published','archived') and c.case_date<(statement_timestamp() at time zone 'Europe/London')::date
+       and exists(select from public.case_sessions s where s.user_id=v_user and s.case_id=c.id))
+ );
  if not found then raise exception 'Case not available'; end if;
  select * into v_solution from public.case_solutions where case_id=v_case.id;
  if not found then raise exception 'Case not ready'; end if;
