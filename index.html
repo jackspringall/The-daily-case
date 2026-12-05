@@ -434,7 +434,73 @@ window.db = window.supabase.createClient(
 );
 
 console.log("The Daily Case: Supabase connected");
-</script>(function () {
-  const panel = document.createElement("div");</body>
-</html>
+  </script>
+<script>
+(function () {
+  const panel = document.createElement("div");
+  panel.style.cssText = "max-width:420px;margin:20px auto;padding:20px;background:#111d30;border:1px solid #d8b66b;border-radius:12px;color:white;font-family:Arial";
 
+  panel.innerHTML = `
+    <h2 style="color:#d8b66b">Player Account</h2>
+    <p id="account-status">Create an account or log in.</p>
+    <input id="account-email" type="email" placeholder="Email address" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+    <input id="account-password" type="password" placeholder="Password (6 characters minimum)" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+    <button id="account-signup" class="primary">Create account</button>
+    <button id="account-login" class="secondary">Log in</button>
+    <button id="account-logout" class="secondary" style="display:none">Log out</button>
+  `;
+
+  document.body.insertBefore(panel, document.body.firstChild);
+
+  const status = document.getElementById("account-status");
+  const email = document.getElementById("account-email");
+  const password = document.getElementById("account-password");
+
+  function showUser(user) {
+    status.textContent = user ? "Logged in as " + user.email : "Create an account or log in.";
+    email.style.display = user ? "none" : "block";
+    password.style.display = user ? "none" : "block";
+    document.getElementById("account-signup").style.display = user ? "none" : "inline-block";
+    document.getElementById("account-login").style.display = user ? "none" : "inline-block";
+    document.getElementById("account-logout").style.display = user ? "inline-block" : "none";
+  }
+
+  document.getElementById("account-signup").onclick = async () => {
+    if (!email.value.trim() || password.value.length < 6) {
+      status.textContent = "Enter an email and a password of at least 6 characters.";
+      return;
+    }
+    status.textContent = "Creating account...";
+    const {data,error} = await window.db.auth.signUp({
+      email: email.value.trim(),
+      password: password.value
+    });
+    if (error) status.textContent = error.message;
+    else if (data.session) showUser(data.user);
+    else status.textContent = "Account created. Check your email to confirm, then log in.";
+  };
+
+  document.getElementById("account-login").onclick = async () => {
+    status.textContent = "Logging in...";
+    const {data,error} = await window.db.auth.signInWithPassword({
+      email: email.value.trim(),
+      password: password.value
+    });
+    if (error) status.textContent = error.message;
+    else showUser(data.user);
+  };
+
+  document.getElementById("account-logout").onclick = async () => {
+    const {error} = await window.db.auth.signOut();
+    if (error) status.textContent = error.message;
+    else showUser(null);
+  };
+
+  window.db.auth.getSession().then(({data,error}) => {
+    if (error) status.textContent = error.message;
+    else showUser(data.session?.user || null);
+  });
+})();
+</script>
+</body>
+</html>
