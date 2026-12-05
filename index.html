@@ -97,6 +97,12 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   </button>
  </div>
 
+ <section class="panel" id="rankedCases" hidden>
+  <div class="eyebrow">Ranked cases</div>
+  <h2>Today’s investigations</h2>
+  <div id="rankedList" class="cards"></div>
+  <p id="catalogueStatus" role="status"></p>
+ </section>
  <div class="panel">
   <div class="eyebrow">Detective profile</div>
   <h2>Your record</h2>
@@ -197,9 +203,10 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <select id="supportingEvidence">
    <option value="">Choose collected evidence</option>
   </select>
-  <div class="notice">This preview does not submit or score a real attempt. Official scoring will be validated securely by the server.</div>
-  <button class="primary" style="margin-top:15px" onclick="previewAccusation()">Review accusation</button>
+  <div class="notice" id="accusationNotice">This preview does not submit or score a real attempt. Official scoring will be validated securely by the server.</div>
+  <button class="primary" style="margin-top:15px" id="reviewAccusation" onclick="previewAccusation()">Review accusation</button>
   <div id="accusationResult" aria-live="polite"></div>
+  <div id="officialResult" role="status"></div>
  </div>
 </section>
 </main>
@@ -228,7 +235,10 @@ const demoCase = {
  ]
 };
 
+let caseView=demoCase;
+let rankedMode=false;
 let currentDifficulty="rookie";
+const escapeHtml=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let collected=[];
 let inspected=[];
 let eliminated=[];
@@ -243,14 +253,16 @@ function startCase(level){
  document.getElementById("game").classList.remove("hidden");
  const labels={rookie:"ROOKIE · FREE",investigator:"INVESTIGATOR · FREE",master:"MASTER DETECTIVE · PREMIUM"};
  document.getElementById("difficultyLabel").textContent=labels[level];
- document.getElementById("caseTitle").textContent=demoCase.title;
- document.getElementById("briefing").textContent=demoCase.briefing;
- document.getElementById("caseNotice").textContent="DEMO PREVIEW · This sample case is for testing the interface. It is not a published daily case and has no official answer or score.";
+ document.getElementById("caseTitle").textContent=caseView.title;
+ document.getElementById("briefing").textContent=caseView.briefing;
+ document.getElementById("caseNotice").textContent=rankedMode?"Your first submitted accusation locks your score for this case.":"DEMO PREVIEW · This sample case is for testing the interface. It is not a published daily case and has no official answer or score.";
  document.getElementById("accused").value="";
  document.getElementById("supportingEvidence").value="";
  document.getElementById("connectionMessage").textContent="";
  renderHints();
  document.getElementById("accusationResult").innerHTML="";
+ document.getElementById("officialResult").textContent="";
+ document.getElementById("accusationNotice").textContent=rankedMode?"Review your accusation before submitting. Your first score is final for the leaderboard.":"This preview does not submit or score a real attempt.";
  renderAll();
  showTab("evidence",document.querySelector(".tab"));
  window.scrollTo(0,0);
@@ -277,13 +289,13 @@ function renderAll(){
 function renderEvidence(){
  const el=document.getElementById("evidenceList");
  el.innerHTML="";
- demoCase.evidence.forEach(item=>{
+ caseView.evidence.forEach(item=>{
   const isInspected=inspected.includes(item.id);
   const isCollected=collected.includes(item.id);
   const div=document.createElement("div");
   div.className="item";
-  div.innerHTML=`<div class="topline"><h3>${item.name}</h3><span class="pill">${isCollected?"COLLECTED":isInspected?"INSPECTED":"UNINSPECTED"}</span></div>
-  ${isInspected?`<p>${item.description}</p>`:`<p class="muted">File not yet inspected.</p>`}
+  div.innerHTML=`<div class="topline"><h3>${escapeHtml(item.name)}</h3><span class="pill">${isCollected?"COLLECTED":isInspected?"INSPECTED":"UNINSPECTED"}</span></div>
+  ${isInspected?`<p>${escapeHtml(item.description)}</p>`:`<p class="muted">File not yet inspected.</p>`}
   <div class="item-actions">
    <button class="secondary small" onclick="inspectEvidence('${item.id}')">${isInspected?"Review file":"Inspect evidence"}</button>
    <button class="primary small" onclick="collectEvidence('${item.id}')" ${!isInspected||isCollected?"disabled":""}>Collect</button>
@@ -313,12 +325,12 @@ function removeEvidence(id){
 function renderSuspects(){
  const el=document.getElementById("suspectList");
  el.innerHTML="";
- demoCase.suspects.forEach(person=>{
+ caseView.suspects.forEach(person=>{
   const isOut=eliminated.includes(person.id);
   const div=document.createElement("div");
   div.className="item";
-  div.innerHTML=`<div class="topline"><h3>${person.name}</h3><span class="pill">${isOut?"ELIMINATED":"UNDER INVESTIGATION"}</span></div>
-  <p><strong>${person.role}</strong></p><p>${person.description}</p>
+  div.innerHTML=`<div class="topline"><h3>${escapeHtml(person.name)}</h3><span class="pill">${isOut?"ELIMINATED":"UNDER INVESTIGATION"}</span></div>
+  <p><strong>${escapeHtml(person.role)}</strong></p><p>${escapeHtml(person.description)}</p>
   <button class="${isOut?"secondary":"danger"} small" onclick="toggleElimination('${person.id}')">${isOut?"Restore suspect":"Eliminate suspect"}</button>`;
   el.appendChild(div);
  });
@@ -337,12 +349,12 @@ function renderBoard(){
  el.innerHTML="";
  const button=document.getElementById("connectButton");
  collected.forEach(id=>{
-  const item=demoCase.evidence.find(x=>x.id===id);
+  const item=caseView.evidence.find(x=>x.id===id);
   const isSelected=selected.includes(id);
   const div=document.createElement("div");
   div.className="item";
-  div.innerHTML=`<div class="topline"><h3>${item.name}</h3><span class="pill">${isSelected?"SELECTED":"ON BOARD"}</span></div>
-  <p>${item.description}</p>
+  div.innerHTML=`<div class="topline"><h3>${escapeHtml(item.name)}</h3><span class="pill">${isSelected?"SELECTED":"ON BOARD"}</span></div>
+  <p>${escapeHtml(item.description)}</p>
   <button class="secondary small" onclick="toggleSelection('${id}')">${isSelected?"Deselect":"Select for connection"}</button>`;
   el.appendChild(div);
  });
@@ -352,8 +364,8 @@ function renderBoard(){
  list.innerHTML="";
  if(!connections.length)list.innerHTML='<p class="muted">No connections recorded yet.</p>';
  connections.forEach(pair=>{
-  const a=demoCase.evidence.find(x=>x.id===pair[0]);
-  const b=demoCase.evidence.find(x=>x.id===pair[1]);
+  const a=caseView.evidence.find(x=>x.id===pair[0]);
+  const b=caseView.evidence.find(x=>x.id===pair[1]);
   const div=document.createElement("div");
   div.className="item";
   div.textContent=a.name+" ↔ "+b.name;
@@ -396,10 +408,10 @@ function useHint(level){
 
 function renderHints(){
  const status=document.getElementById("hintStatus");
- status.textContent=hintsUsed ? hintsUsed+" of "+demoCase.hints.length+" hints used. Hint Independence will be affected in the real scoring system." : "No hints used.";
+ status.textContent=hintsUsed ? hintsUsed+" of "+3+" hints used. Hints reduce your Hint Independence score." : "No hints used.";
  const reveal=document.getElementById("hintReveal");
  reveal.replaceChildren();
- demoCase.hints.slice(0,hintsUsed).forEach((hint,index)=>{
+ caseView.hints.slice(0,hintsUsed).forEach((hint,index)=>{
   const card=document.createElement("div");
   card.className="item";
   const heading=document.createElement("div");
@@ -417,12 +429,12 @@ function renderAccusation(){
  const evidence=document.getElementById("supportingEvidence");
  const oldSuspect=suspect.value,oldEvidence=evidence.value;
  suspect.innerHTML='<option value="">Choose a suspect</option>';
- demoCase.suspects.filter(s=>!eliminated.includes(s.id)).forEach(s=>{
+ caseView.suspects.filter(s=>!eliminated.includes(s.id)).forEach(s=>{
   const option=document.createElement("option");
   option.value=s.id;option.textContent=s.name;suspect.appendChild(option);
  });
  evidence.innerHTML='<option value="">Choose collected evidence</option>';
- demoCase.evidence.filter(e=>collected.includes(e.id)).forEach(e=>{
+ caseView.evidence.filter(e=>collected.includes(e.id)).forEach(e=>{
   const option=document.createElement("option");
   option.value=e.id;option.textContent=e.name;evidence.appendChild(option);
  });
@@ -437,9 +449,9 @@ function previewAccusation(){
   result.innerHTML='<p class="status">Choose both a suspect and supporting evidence first.</p>';
   return;
  }
- const person=demoCase.suspects.find(s=>s.id===suspect);
- const clue=demoCase.evidence.find(e=>e.id===evidence);
- result.innerHTML=`<div class="item"><div class="eyebrow">Accusation preview</div><h3>${person.name}</h3><p>Supporting evidence: ${clue.name}</p><p>This is a preview only. No attempt has been submitted, no leaderboard score has been locked and no official result has been calculated.</p></div>`;
+ const person=caseView.suspects.find(s=>s.id===suspect);
+ const clue=caseView.evidence.find(e=>e.id===evidence);
+ result.innerHTML=`<div class="item"><div class="eyebrow">Accusation preview</div><h3>${escapeHtml(person.name)}</h3><p>Supporting evidence: ${escapeHtml(clue.name)}</p><p>This is a preview only. No attempt has been submitted, no leaderboard score has been locked and no official result has been calculated.</p></div>`;
 }
 
 
@@ -533,8 +545,40 @@ window.db = window.supabase?.createClient(
 (function () {
   const tabs=new Set(["evidence","suspects","board","hints","accuse"]);
   const difficulties=new Set(["rookie","investigator","master"]);
-  const evidenceIds=new Set(demoCase.evidence.map(e=>e.id));
-  const suspectIds=new Set(demoCase.suspects.map(s=>s.id));
+  const catalogueStatus=document.getElementById("catalogueStatus");
+  const officialResult=document.getElementById("officialResult");
+  const londonDay=()=>Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts().map(p=>[p.type,p.value]));
+  const validRows=(rows,fields)=>Array.isArray(rows)&&rows.length>0&&rows.length<=10&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>x&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(x.id)&&fields.every(f=>typeof x[f]==="string"));
+  const validCase=row=>row&&typeof row.id==="string"&&row.id.length<=100&&typeof row.title==="string"&&
+    typeof row.briefing==="string"&&["rookie","investigator"].includes(row.difficulty)&&
+    validRows(row.evidence,["name","description"])&&validRows(row.suspects,["name","description","role"]);
+
+  async function loadCatalogue(){
+    if(!window.db) return;
+    try{
+      const d=londonDay();
+      const {data,error}=await window.db.from("daily_cases").select("id,difficulty,title,briefing,evidence,suspects").eq("case_date",d.year+"-"+d.month+"-"+d.day).order("difficulty");
+      if(error||!Array.isArray(data)) return;
+      const cases=data.filter(validCase).sort((a,b)=>a.difficulty==="rookie"&&b.difficulty!=="rookie"?-1:a.difficulty===b.difficulty?0:1);
+      if(!cases.length) return;
+      document.getElementById("rankedCases").hidden=false;
+      const list=document.getElementById("rankedList");
+      list.replaceChildren();
+      for(const row of cases){
+        const button=document.createElement("button");
+        button.type="button"; button.className="level";
+        button.textContent=(row.difficulty==="rookie"?"Rookie: ":"Investigator: ")+row.title;
+        button.onclick=()=>void startCase(row.difficulty,row);
+        list.appendChild(button);
+      }
+    }catch{}
+  }
+
+  function showOfficial(result){
+    if(!result||!Number.isInteger(result.score)||!result.breakdown) return;
+    const b=result.breakdown;
+    officialResult.textContent=(result.accepted?"First result saved: ":"Your first result stays locked: ")+result.score+"/50. Accuracy "+b.accuracy+"/20, elimination "+b.elimination+"/10, hint independence "+b.hint_independence+"/10, speed "+b.speed+"/10.";
+  }
   const idList=(value,allowed)=>[...new Set(Array.isArray(value) ? value.filter(id=>allowed.has(id)) : [])];
   const game=document.getElementById("game");
   const status=document.createElement("p");
@@ -591,6 +635,8 @@ window.db = window.supabase?.createClient(
   }
 
   function restore(value){
+    const evidenceIds=new Set(caseView.evidence.map(e=>e.id));
+    const suspectIds=new Set(caseView.suspects.map(x=>x.id));
     const p=value&&typeof value==="object" ? value : {};
     inspected=idList(p.inspected,evidenceIds);
     collected=idList(p.collected,new Set(inspected));
@@ -603,7 +649,7 @@ window.db = window.supabase?.createClient(
       pairs.set(ordered.join(","),ordered);
     }
     connections=[...pairs.values()];
-    hintsUsed=Number.isInteger(p.hintsUsed) ? Math.min(demoCase.hints.length,Math.max(0,p.hintsUsed)) : 0;
+    hintsUsed=rankedMode?caseView.hints.length:Number.isInteger(p.hintsUsed) ? Math.min(caseView.hints.length,Math.max(0,p.hintsUsed)) : 0;
     renderAll();
     renderHints();
     tab=tabs.has(p.currentTab)?p.currentTab:"evidence";
@@ -622,12 +668,14 @@ window.db = window.supabase?.createClient(
   };
 
   const originalStartCase=startCase;
-  startCase=async function(level){
-    if(!difficulties.has(level)) return;
+  startCase=async function(level,row=null){
+    if(!difficulties.has(level)||(row&&!validCase(row))) return;
     const previousWrite=flush();
     const ticket=++generation;
-    const run={caseId:"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false};
+    const run={caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false};
     active=run;
+    rankedMode=!!row;
+    caseView=row?{...row,hints:[]}:demoCase;
     originalStartCase(level);
     pause(true);
     status.textContent="Loading saved investigation…";
@@ -640,14 +688,40 @@ window.db = window.supabase?.createClient(
       run.userId=auth?.data?.session?.user?.id||null;
       owner=run.userId;
       if(!run.userId){
-        status.textContent="Log in to save demo progress across devices.";
+        if(row){
+          originalHome();
+          catalogueStatus.textContent="Log in to start a ranked case. The unranked demo is still available.";
+        }else status.textContent="Log in to save demo progress across devices.";
         return;
+      }
+      if(row){
+        const opened=await window.db.rpc("daily_case_play",{p_case_id:row.id,p_action:"start"});
+        if(ticket!==generation) return;
+        if(opened.error||!opened.data){
+          originalHome();
+          catalogueStatus.textContent="Couldn’t start this ranked case. Try again shortly.";
+          return;
+        }
+        catalogueStatus.textContent="";
+        if(opened.data.locked){
+          run.locked=true;
+          document.getElementById("caseNotice").textContent="Practice replay. Your original score won’t change.";
+          showOfficial(opened.data);
+        }else{
+          caseView.hints=Array.isArray(opened.data.hints)?opened.data.hints:[];
+          hintsUsed=caseView.hints.length;
+          renderHints();
+        }
       }
       const {data,error}=await window.db.from("case_progress").select("progress")
         .eq("user_id",run.userId).eq("case_id",run.caseId).maybeSingle();
       if(ticket!==generation) return;
       if(error) throw error;
-      if(data?.progress) restore(data.progress);
+      if(data?.progress&&!run.locked) restore(data.progress);
+      if(run.locked){
+        status.textContent="Replay is unranked and does not replace your saved attempt.";
+        return;
+      }
       run.ready=true;
       status.textContent=data?.progress?"Saved investigation restored.":"Progress will save as you play.";
     }catch{
@@ -668,7 +742,7 @@ window.db = window.supabase?.createClient(
     originalHome();
   };
 
-  for(const name of ["inspectEvidence","collectEvidence","removeEvidence","toggleElimination","toggleSelection","connectClues","useHint"]){
+  for(const name of ["inspectEvidence","collectEvidence","removeEvidence","toggleElimination","toggleSelection","connectClues"]){
     const original=window[name];
     window[name]=function(...args){
       const result=original.apply(this,args);
@@ -676,6 +750,68 @@ window.db = window.supabase?.createClient(
       return result;
     };
   }
+  const demoHint=useHint;
+  useHint=async function(level){
+    const run=active;
+    if(!run?.ranked){demoHint(level);queue();return;}
+    if(run.locked){status.textContent="This is a practice replay. Your earlier result is locked.";return;}
+    if(run.busy||!run.ready) return;
+    run.busy=true;
+    try{
+      const {data,error}=await window.db.rpc("daily_case_play",{p_case_id:run.caseId,p_action:"hint",p_level:level});
+      if(active!==run) return;
+      if(error||!data){status.textContent="Reveal hints in order. If that was the next hint, please retry.";return;}
+      if(data.locked){run.locked=true;run.ready=false;showOfficial(data);return;}
+      caseView.hints=Array.isArray(data.hints)?data.hints:[];
+      hintsUsed=caseView.hints.length;
+      renderHints();
+      queue();
+    }catch{
+      if(active===run) status.textContent="Couldn’t load the hint. Please retry.";
+    }finally{run.busy=false;}
+  };
+
+  const preview=previewAccusation;
+  previewAccusation=function(){
+    const run=active;
+    if(!run?.ranked){preview();return;}
+    if(run.locked){
+      document.getElementById("accusationResult").textContent="Practice replays do not enter the leaderboard.";
+      return;
+    }
+    const p_accused=document.getElementById("accused").value;
+    const p_support=document.getElementById("supportingEvidence").value;
+    if(!p_accused||!p_support){preview();return;}
+    const mount=document.getElementById("accusationResult");
+    mount.textContent="Accuse "+caseView.suspects.find(x=>x.id===p_accused).name+"? Your ranked score will be final.";
+    const submit=document.createElement("button");
+    submit.type="button";submit.className="primary";submit.textContent="Submit final accusation";
+    mount.append(" ",submit);
+    submit.onclick=async()=>{
+      if(active!==run||!run.ready||run.busy||run.locked) return;
+      run.busy=true;submit.disabled=true;pause(true);
+      try{
+        await flush();
+        if(active!==run) return;
+        const {error,data}=await window.db.rpc("daily_case_play",{
+          p_case_id:run.caseId,p_action:"submit",p_accused,p_support,
+          p_eliminated:[...eliminated],p_connections:connections.map(pair=>[...pair])
+        });
+        if(active!==run) return;
+        if(error||!data?.locked){status.textContent="Submission wasn’t confirmed. Retry to recover your first score.";return;}
+        run.ready=false;run.locked=true;
+        showOfficial(data);
+        mount.replaceChildren();
+        status.textContent="Ranked attempt closed.";
+      }catch{
+        if(active===run) status.textContent="Submission wasn’t confirmed. Retry to recover your first score.";
+      }finally{
+        run.busy=false;
+        if(active===run){pause(false);submit.disabled=false;}
+      }
+    };
+  };
+
   for(const id of ["accused","supportingEvidence"]){
     document.getElementById(id).addEventListener("change",()=>{
       document.getElementById("accusationResult").textContent="";
@@ -685,6 +821,7 @@ window.db = window.supabase?.createClient(
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="hidden") void flush();
   });
+  void loadCatalogue();
   window.db?.auth.onAuthStateChange((event,session)=>{
     const next=session?.user?.id||null;
     if(event==="INITIAL_SESSION"){owner=next;return;}
