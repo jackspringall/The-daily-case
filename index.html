@@ -102,6 +102,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <h2>Today’s investigations</h2>
   <div id="rankedList" class="cards"></div>
   <p id="catalogueStatus" role="status"></p>
+  <div id="resumableCases"></div>
  </section>
  <section class="panel" id="rankingsPanel">
   <div class="eyebrow">Detective profile</div>
@@ -645,7 +646,7 @@ window.db = window.supabase?.createClient(
 
   const catalogueStatus=document.getElementById("catalogueStatus");
   const officialResult=document.getElementById("officialResult");
-  const londonDay=()=>Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts().map(p=>[p.type,p.value]));
+  let catalogueToken=0, catalogueIdentity=null, catalogueSignature=null;
   const validRows=(rows,fields)=>Array.isArray(rows)&&rows.length>0&&rows.length<=10&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>x&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(x.id)&&fields.every(f=>typeof x[f]==="string"));
   const validCase=row=>row&&typeof row.id==="string"&&row.id.length<=100&&typeof row.title==="string"&&
     typeof row.briefing==="string"&&["rookie","investigator"].includes(row.difficulty)&&
@@ -653,27 +654,61 @@ window.db = window.supabase?.createClient(
 
   async function loadCatalogue(){
     if(!window.db) return;
+    const token=++catalogueToken;
     try{
-      const d=londonDay();
-      const {data,error}=await window.db.from("daily_cases").select("id,difficulty,title,briefing,evidence,suspects").eq("case_date",d.year+"-"+d.month+"-"+d.day).order("difficulty");
-      if(error||!Array.isArray(data)) return;
-      const cases=data.filter(validCase).sort((a,b)=>a.difficulty==="rookie"&&b.difficulty!=="rookie"?-1:a.difficulty===b.difficulty?0:1);
-      if(!cases.length) return;
-      document.getElementById("rankedCases").hidden=false;
+      const {data,error}=await window.db.rpc("daily_case_releases");
+      if(token!==catalogueToken)return;
+      if(error||!Array.isArray(data)){
+        document.getElementById("rankedCases").hidden=false;
+        catalogueSignature=null;
+        catalogueStatus.textContent="Couldn’t check today’s cases. The unranked demo is still available.";
+        return;
+      }
+      const cases=data.filter(validCase);
+      const signature=JSON.stringify(cases);
+      if(signature===catalogueSignature) return;
+      catalogueSignature=signature;
       const list=document.getElementById("rankedList");
+      const resume=document.getElementById("resumableCases");
+      const caseSelect=$("leaderboardCase");
+      const prevCase=caseSelect.value;
       list.replaceChildren();
-      $("leaderboardCase").replaceChildren();
+      resume.replaceChildren();
+      caseSelect.replaceChildren();
+      document.getElementById("rankedCases").hidden=false;
+      catalogueStatus.textContent=cases.some(row=>!row.resuming)?"":"No ranked cases are open today yet.";
+      if(cases.some(row=>row.resuming)){
+        const title=document.createElement("h3");
+        title.textContent="Continue an earlier investigation";
+        resume.appendChild(title);
+      }
       for(const row of cases){
+        const button=document.createElement("button");
+        button.type="button";button.className="level";
+        button.textContent=(row.difficulty==="rookie"?"Rookie: ":"Investigator: ")+row.title;
+        if(row.resuming)button.textContent+=" ("+row.case_date+")";
+        button.onclick=()=>void startCase(row.difficulty,row);
+        if(row.resuming){resume.appendChild(button);continue;}
+        list.appendChild(button);
         const option=document.createElement("option");
         option.value=row.id;option.textContent=row.title;
-        $("leaderboardCase").appendChild(option);
-        const button=document.createElement("button");
-        button.type="button"; button.className="level";
-        button.textContent=(row.difficulty==="rookie"?"Rookie: ":"Investigator: ")+row.title;
-        button.onclick=()=>void startCase(row.difficulty,row);
-        list.appendChild(button);
+        caseSelect.appendChild(option);
       }
-    }catch{}
+      if([...caseSelect.options].some(opt=>opt.value===prevCase))caseSelect.value=prevCase;
+      if(prevCase!==caseSelect.value&&!$("rankingControls").hidden&&$("leaderboardScope").value==="daily")void loadLeaderboard();
+    }catch{
+      if(token===catalogueToken){
+        document.getElementById("rankedCases").hidden=false;
+        catalogueSignature=null;
+        catalogueStatus.textContent="Couldn’t check today’s cases. The unranked demo is still available.";
+      }
+    }
+  }
+
+  function clearOlderCatalogue(){
+    catalogueToken++;
+    catalogueSignature=null;
+    document.getElementById("resumableCases").replaceChildren();
   }
 
   function showOfficial(result){
@@ -842,6 +877,7 @@ window.db = window.supabase?.createClient(
     generation++;
     active=null;
     originalHome();
+    void loadCatalogue();
   };
 
   for(const name of ["inspectEvidence","collectEvidence","removeEvidence","toggleElimination","toggleSelection","connectClues"]){
@@ -923,11 +959,18 @@ window.db = window.supabase?.createClient(
   }
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="hidden") void flush();
+    else void loadCatalogue();
   });
   void loadCatalogue();
+  setInterval(()=>{if(document.visibilityState==="visible")void loadCatalogue();},60000);
   void refreshProfile();
   window.db?.auth.onAuthStateChange((event,session)=>{
     const next=session?.user?.id||null;
+    if(catalogueIdentity!==next){
+      catalogueIdentity=next;
+      clearOlderCatalogue();
+      setTimeout(()=>void loadCatalogue(),0);
+    }
     if(event==="INITIAL_SESSION"){owner=next;return;}
     setTimeout(()=>void refreshProfile(),0);
     if(next===owner) return;
