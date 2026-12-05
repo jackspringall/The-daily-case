@@ -103,17 +103,28 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div id="rankedList" class="cards"></div>
   <p id="catalogueStatus" role="status"></p>
  </section>
- <div class="panel">
+ <section class="panel" id="rankingsPanel">
   <div class="eyebrow">Detective profile</div>
   <h2>Your record</h2>
-  <div class="grid-two">
-   <div class="stat">Cases completed<strong>—</strong></div>
-   <div class="stat">Total points<strong>—</strong></div>
-   <div class="stat">Perfect scores<strong>—</strong></div>
-   <div class="stat">Current streak<strong>—</strong></div>
+  <p id="profileStatus" role="status">Sign in to see your ranked record.</p>
+  <div id="rankingControls" hidden>
+   <div class="grid-two" id="rankingStats"></div>
+   <form id="leaderboardProfile">
+    <label for="leaderboardAlias">Public detective name</label>
+    <input id="leaderboardAlias" maxlength="24" autocomplete="off">
+    <label><input id="leaderboardOptIn" type="checkbox"> Show my name and scores on public rankings</label>
+    <button type="submit" class="secondary small">Save ranking preference</button>
+   </form>
+   <h2>Leaderboard</h2>
+   <label for="leaderboardScope">Show</label>
+   <select id="leaderboardScope">
+    <option value="weekly">This week</option><option value="all">All time</option><option value="daily">Today by case</option>
+   </select>
+   <div id="leaderboardCaseGroup" hidden><label for="leaderboardCase">Case</label><select id="leaderboardCase"></select></div>
+   <p id="leaderboardStatus" role="status"></p>
+   <ol id="leaderboardRows"></ol>
   </div>
-  <p class="small muted">Your profile and leaderboard will activate when accounts and the database are connected.</p>
- </div>
+ </section>
 </section>
 
 <section id="game" class="hidden">
@@ -545,6 +556,93 @@ window.db = window.supabase?.createClient(
 (function () {
   const tabs=new Set(["evidence","suspects","board","hints","accuse"]);
   const difficulties=new Set(["rookie","investigator","master"]);
+  const $=id=>document.getElementById(id);
+  let profileToken=0, boardToken=0;
+
+  async function loadLeaderboard(){
+    const token=++boardToken;
+    const scope=$("leaderboardScope").value;
+    const byCase=scope==="daily";
+    $("leaderboardCaseGroup").hidden=!byCase;
+    $("leaderboardRows").replaceChildren();
+    if(byCase&&!$("leaderboardCase").value){
+      $("leaderboardStatus").textContent="No ranked cases are available today.";
+      return;
+    }
+    $("leaderboardStatus").textContent="Loading rankings…";
+    try{
+      const {data,error}=await window.db.rpc("daily_case_leaderboard",{
+        p_scope:scope,p_case_id:byCase?$("leaderboardCase").value:null
+      });
+      if(token!==boardToken)return;
+      if(error||!Array.isArray(data))throw error||Error("Invalid ranking");
+      $("leaderboardStatus").textContent=data.length?"":"No detectives have opted in with a score for this ranking.";
+      for(const row of data){
+        const li=document.createElement("li");
+        li.value=Number(row.place);
+        li.textContent=row.alias+(row.is_you?" (you)":"")+": "+row.points+" points · "+row.cases_completed+(row.cases_completed===1?" case":" cases");
+        $("leaderboardRows").appendChild(li);
+      }
+    }catch{
+      if(token===boardToken) $("leaderboardStatus").textContent="Rankings are unavailable. Try again shortly.";
+    }
+  }
+
+  async function refreshProfile({populate=true}={}){
+    const token=++profileToken;
+    if(!window.db)return;
+    const user=(await window.db.auth.getSession()).data?.session?.user;
+    if(token!==profileToken)return;
+    if(!user){
+      boardToken++;
+      $("rankingControls").hidden=true;
+      $("rankingStats").replaceChildren();
+      $("leaderboardRows").replaceChildren();
+      $("leaderboardAlias").value="";
+      $("leaderboardOptIn").checked=false;
+      $("profileStatus").textContent="Sign in to see your ranked record.";
+      return;
+    }
+    const {data,error}=await window.db.rpc("daily_case_ranked_profile");
+    if(token!==profileToken)return;
+    if(error||!data){
+      $("rankingControls").hidden=true;
+      $("profileStatus").textContent="Ranked profiles are not available right now.";
+      return;
+    }
+    $("profileStatus").textContent="";
+    $("rankingControls").hidden=false;
+    $("rankingStats").replaceChildren();
+    for(const [label,value] of [["Cases completed",data.completed],["Total points",data.points],
+      ["Perfect scores",data.perfect],["Personal best",data.best==null?"—":data.best+"/50"],["Current streak",data.streak+" days"]]){
+      const stat=document.createElement("div");stat.className="stat";stat.textContent=label;
+      const number=document.createElement("strong");number.textContent=value;stat.appendChild(number);
+      $("rankingStats").appendChild(stat);
+    }
+    if(populate){
+      $("leaderboardAlias").value=data.alias||"";
+      $("leaderboardOptIn").checked=!!data.opt_in;
+    }
+    await loadLeaderboard();
+  }
+  $("leaderboardScope").addEventListener("change",()=>void loadLeaderboard());
+  $("leaderboardCase").addEventListener("change",()=>void loadLeaderboard());
+  $("leaderboardProfile").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector("button");
+    button.disabled=true;
+    try{
+      const {error}=await window.db.rpc("daily_case_set_leaderboard_profile",{
+        p_alias:$("leaderboardAlias").value,p_opt_in:$("leaderboardOptIn").checked
+      });
+      if(error){$("profileStatus").textContent=error.message;return;}
+      await refreshProfile();
+      $("profileStatus").textContent="Ranking preference saved.";
+    }catch{
+      $("profileStatus").textContent="Couldn’t save ranking preferences. Try again.";
+    }finally{button.disabled=false;}
+  });
+
   const catalogueStatus=document.getElementById("catalogueStatus");
   const officialResult=document.getElementById("officialResult");
   const londonDay=()=>Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts().map(p=>[p.type,p.value]));
@@ -564,7 +662,11 @@ window.db = window.supabase?.createClient(
       document.getElementById("rankedCases").hidden=false;
       const list=document.getElementById("rankedList");
       list.replaceChildren();
+      $("leaderboardCase").replaceChildren();
       for(const row of cases){
+        const option=document.createElement("option");
+        option.value=row.id;option.textContent=row.title;
+        $("leaderboardCase").appendChild(option);
         const button=document.createElement("button");
         button.type="button"; button.className="level";
         button.textContent=(row.difficulty==="rookie"?"Rookie: ":"Investigator: ")+row.title;
@@ -803,6 +905,7 @@ window.db = window.supabase?.createClient(
         showOfficial(data);
         mount.replaceChildren();
         status.textContent="Ranked attempt closed.";
+        void refreshProfile({populate:false});
       }catch{
         if(active===run) status.textContent="Submission wasn’t confirmed. Retry to recover your first score.";
       }finally{
@@ -822,9 +925,11 @@ window.db = window.supabase?.createClient(
     if(document.visibilityState==="hidden") void flush();
   });
   void loadCatalogue();
+  void refreshProfile();
   window.db?.auth.onAuthStateChange((event,session)=>{
     const next=session?.user?.id||null;
     if(event==="INITIAL_SESSION"){owner=next;return;}
+    setTimeout(()=>void refreshProfile(),0);
     if(next===owner) return;
     owner=next;
     if(active){
