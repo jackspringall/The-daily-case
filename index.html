@@ -1,1 +1,428 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080f1d">
+<title>The Daily Case</title>
+<style>
+:root{
+  --bg:#080f1d;--panel:#111d30;--panel2:#182840;
+  --gold:#d8b66b;--text:#f0f3f8;--muted:#9aa9bd;
+  --line:#2b3b53;--green:#79c99b;--red:#e58c8c;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+button{font:inherit}
+header{height:68px;padding:0 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;background:#0b1525}
+.logo{font-weight:900;letter-spacing:1.5px;font-size:17px}
+.logo span{color:var(--gold)}
+.header-right{font-size:10px;letter-spacing:2px;color:var(--muted)}
+main{max-width:900px;margin:auto;padding:25px 17px 55px}
+h1{font-size:clamp(28px,6vw,40px);margin:10px 0}
+h2{font-size:21px;margin:0 0 12px}
+h3{font-size:16px;margin:0 0 8px}
+p{color:var(--muted);line-height:1.6}
+.eyebrow{color:var(--gold);font-size:10px;font-weight:bold;letter-spacing:2px;text-transform:uppercase}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;margin:15px 0}
+.levels{display:grid;grid-template-columns:1fr;gap:12px;margin:22px 0}
+.level{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;text-align:left;color:var(--text);cursor:pointer;transition:.2s}
+.level:hover{border-color:var(--gold);transform:translateY(-2px)}
+.level .type{color:var(--gold);font-size:10px;letter-spacing:1.5px;font-weight:bold}
+.level h3{font-size:19px;margin:10px 0 5px}
+.level p{font-size:13px;margin:5px 0}
+.level .duration{font-size:11px;color:var(--muted);margin-top:14px}
+.primary,.secondary,.danger{padding:11px 15px;border-radius:8px;cursor:pointer;font-weight:bold}
+.primary{background:var(--gold);color:#15191f;border:1px solid var(--gold)}
+.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+.danger{background:#38232b;color:#ffc1c1;border:1px solid #70404a}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--gold);font-size:10px;letter-spacing:1px}
+.tabs{display:flex;gap:7px;overflow-x:auto;padding:3px 0 10px;margin:16px 0}
+.tab{white-space:nowrap;background:var(--panel);color:var(--muted);border:1px solid var(--line);padding:10px 13px;border-radius:8px;cursor:pointer}
+.tab.active{border-color:var(--gold);color:var(--gold)}
+.item{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:15px;margin:10px 0}
+.item p{font-size:13px;margin:7px 0}
+.item-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.small{font-size:11px;padding:8px 10px}
+.notice{background:#1b293b;border-left:3px solid var(--gold);padding:12px;font-size:12px;line-height:1.6;color:var(--muted);border-radius:4px}
+.status{font-size:11px;color:var(--green)}
+.muted{color:var(--muted)}
+.hidden{display:none!important}
+.grid-two{display:grid;grid-template-columns:1fr;gap:12px}
+.stat{background:var(--panel2);border-radius:9px;padding:13px}
+.stat strong{display:block;font-size:22px;color:var(--gold);margin-top:5px}
+select{width:100%;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;margin:8px 0}
+footer{text-align:center;color:var(--muted);font-size:10px;letter-spacing:1px;padding:25px}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+@media(min-width:650px){
+ .levels{grid-template-columns:repeat(3,1fr)}
+ .grid-two{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">THE <span>DAILY CASE</span></div>
+ <div class="header-right">INVESTIGATE · DEDUCE · SOLVE</div>
+</header>
+
+<main>
+<section id="home">
+ <div class="eyebrow">Your daily investigations</div>
+ <h1>Every clue tells a story.</h1>
+ <p>Three cases. Three difficulty levels. Can you uncover the truth?</p>
+
+ <div class="levels">
+  <button class="level" onclick="startCase('rookie')">
+   <div class="type">FREE · EASY</div>
+   <h3>Rookie</h3>
+   <p>Get started with a shorter investigation.</p>
+   <div class="duration">3–5 MINUTES</div>
+  </button>
+  <button class="level" onclick="startCase('investigator')">
+   <div class="type">FREE · MEDIUM</div>
+   <h3>Investigator</h3>
+   <p>More suspects, more evidence, tougher deductions.</p>
+   <div class="duration">6–10 MINUTES</div>
+  </button>
+  <button class="level" onclick="startCase('master')">
+   <div class="type">PREMIUM · EXTREME</div>
+   <h3>Master Detective</h3>
+   <p>The toughest cases. Only the sharpest minds succeed.</p>
+   <div class="duration">10–20 MINUTES</div>
+  </button>
+ </div>
+
+ <div class="panel">
+  <div class="eyebrow">Detective profile</div>
+  <h2>Your record</h2>
+  <div class="grid-two">
+   <div class="stat">Cases completed<strong>—</strong></div>
+   <div class="stat">Total points<strong>—</strong></div>
+   <div class="stat">Perfect scores<strong>—</strong></div>
+   <div class="stat">Current streak<strong>—</strong></div>
+  </div>
+  <p class="small muted">Your profile and leaderboard will activate when accounts and the database are connected.</p>
+ </div>
+</section>
+
+<section id="game" class="hidden">
+ <div class="topline">
+  <button class="secondary small" onclick="goHome()">← All cases</button>
+  <span class="pill" id="difficultyLabel">ROOKIE</span>
+ </div>
+
+ <div style="margin-top:25px">
+  <div class="eyebrow">Case briefing</div>
+  <h1 id="caseTitle">The investigation</h1>
+  <div class="panel">
+   <p id="briefing"></p>
+   <div class="notice" id="caseNotice">Preview investigation. This is demonstration content, not one of the final daily mysteries.</div>
+  </div>
+ </div>
+
+ <div class="topline">
+  <div>
+   <div class="eyebrow">Your investigation</div>
+   <p style="margin:4px 0">Work through the files and build your theory.</p>
+  </div>
+  <span class="pill" id="progressLabel">0 clues collected</span>
+ </div>
+
+ <div class="tabs">
+  <button class="tab active" onclick="showTab('evidence',this)">Evidence</button>
+  <button class="tab" onclick="showTab('suspects',this)">Suspects</button>
+  <button class="tab" onclick="showTab('board',this)">Board</button>
+  <button class="tab" onclick="showTab('hints',this)">Hints</button>
+  <button class="tab" onclick="showTab('accuse',this)">Accusation</button>
+ </div>
+
+ <div id="evidence" class="tabcontent">
+  <h2>Evidence files</h2>
+  <p>Inspect each file carefully. Collect useful evidence for your board.</p>
+  <div id="evidenceList"></div>
+ </div>
+
+ <div id="suspects" class="tabcontent hidden">
+  <h2>Suspect files</h2>
+  <p>Review each suspect. You can eliminate people as your investigation develops.</p>
+  <div id="suspectList"></div>
+ </div>
+
+ <div id="board" class="tabcontent hidden">
+  <h2>Investigation board</h2>
+  <p>Select two collected clues and connect them to record a deduction.</p>
+  <div id="boardList"></div>
+  <button class="primary" id="connectButton" onclick="connectClues()" disabled>Connect selected clues</button>
+  <p id="connectionMessage"></p>
+  <hr>
+  <h3>Recorded connections</h3>
+  <div id="connectionsList"></div>
+ </div>
+
+ <div id="hints" class="tabcontent hidden">
+  <h2>Request a hint</h2>
+  <p>Hints can help you when you're stuck, but using them will affect your Hint Independence score.</p>
+  <div id="hintStatus" class="notice">No hints used.</div>
+  <div class="item">
+   <h3>Hint 1 · Gentle nudge</h3>
+   <p>Encourages you to reconsider an area of the investigation.</p>
+   <button class="secondary small" onclick="useHint(1)">Reveal hint</button>
+  </div>
+  <div class="item">
+   <h3>Hint 2 · More specific</h3>
+   <p>Points you towards a useful relationship between clues.</p>
+   <button class="secondary small" onclick="useHint(2)">Reveal hint</button>
+  </div>
+  <div class="item">
+   <h3>Hint 3 · Strong clue</h3>
+   <p>Gives a stronger direction without naming the culprit.</p>
+   <button class="secondary small" onclick="useHint(3)">Reveal hint</button>
+  </div>
+  <div id="hintReveal"></div>
+ </div>
+
+ <div id="accuse" class="tabcontent hidden">
+  <h2>Submit your accusation</h2>
+  <p>Choose the suspect you believe is responsible and the evidence supporting your conclusion.</p>
+  <label for="accused">Who is your suspect?</label>
+  <select id="accused">
+   <option value="">Choose a suspect</option>
+  </select>
+  <label for="supportingEvidence">Which evidence best supports your accusation?</label>
+  <select id="supportingEvidence">
+   <option value="">Choose collected evidence</option>
+  </select>
+  <div class="notice">This preview does not submit or score a real attempt. Official scoring will be validated securely by the server.</div>
+  <button class="primary" style="margin-top:15px" onclick="previewAccusation()">Review accusation</button>
+  <div id="accusationResult"></div>
+ </div>
+</section>
+</main>
+
+<footer>THE DAILY CASE · A NEW INVESTIGATION EVERY DAY</footer>
+
+<script>
+const demoCase = {
+ title:"The Missing Museum Ledger",
+ briefing:"A valuable ledger has disappeared from a locked museum office. Three people had legitimate reasons to visit the office that evening. Your task is to examine the files, compare the accounts and work out what happened. This is sample interface content, not a final published mystery.",
+ evidence:[
+  {id:"e1",name:"Office inspection report",description:"The office door and its lock show no signs of forced entry. The room was found undisturbed."},
+  {id:"e2",name:"Visitor log",description:"The visitor log records three authorised visitors during the relevant period. The times are recorded as written in the original log."},
+  {id:"e3",name:"Staff statement",description:"A staff member reports hearing the office door close shortly before the ledger was reported missing."},
+  {id:"e4",name:"Security note",description:"The security system recorded an interruption during the evening. The cause has not yet been established."}
+ ],
+ suspects:[
+  {id:"s1",name:"Alex Morgan",role:"Museum assistant",description:"Had authorised access to the office during the evening."},
+  {id:"s2",name:"Jordan Lee",role:"Security officer",description:"Was responsible for monitoring the building that evening."},
+  {id:"s3",name:"Taylor Reed",role:"Visiting researcher",description:"Had permission to consult museum records earlier that day."}
+ ],
+ hints:[
+  "Start by separating what the reports directly establish from what people assume happened.",
+  "Compare the visitor log with the security note. Consider whether the records tell the whole story.",
+  "Pay close attention to the difference between authorised access and proof of what someone actually did."
+ ]
+};
+
+let currentDifficulty="rookie";
+let collected=[];
+let inspected=[];
+let eliminated=[];
+let selected=[];
+let connections=[];
+let hintsUsed=0;
+
+function startCase(level){
+ currentDifficulty=level;
+ collected=[];inspected=[];eliminated=[];selected=[];connections=[];hintsUsed=0;
+ document.getElementById("home").classList.add("hidden");
+ document.getElementById("game").classList.remove("hidden");
+ const labels={rookie:"ROOKIE · FREE",investigator:"INVESTIGATOR · FREE",master:"MASTER DETECTIVE · PREMIUM"};
+ document.getElementById("difficultyLabel").textContent=labels[level];
+ document.getElementById("caseTitle").textContent=demoCase.title;
+ document.getElementById("briefing").textContent=demoCase.briefing;
+ document.getElementById("caseNotice").textContent="DEMO PREVIEW · This sample case is for testing the interface. It is not a published daily case and has no official answer or score.";
+ document.getElementById("hintReveal").innerHTML="";
+ document.getElementById("hintStatus").textContent="No hints used.";
+ document.getElementById("accusationResult").innerHTML="";
+ renderAll();
+ showTab("evidence",document.querySelector(".tab"));
+ window.scrollTo(0,0);
+}
+
+function goHome(){
+ document.getElementById("game").classList.add("hidden");
+ document.getElementById("home").classList.remove("hidden");
+ window.scrollTo(0,0);
+}
+
+function showTab(name,button){
+ document.querySelectorAll(".tabcontent").forEach(el=>el.classList.add("hidden"));
+ document.getElementById(name).classList.remove("hidden");
+ document.querySelectorAll(".tab").forEach(el=>el.classList.remove("active"));
+ if(button)button.classList.add("active");
+}
+
+function renderAll(){
+ renderEvidence();renderSuspects();renderBoard();renderAccusation();
+ document.getElementById("progressLabel").textContent=collected.length+" clues collected";
+}
+
+function renderEvidence(){
+ const el=document.getElementById("evidenceList");
+ el.innerHTML="";
+ demoCase.evidence.forEach(item=>{
+  const isInspected=inspected.includes(item.id);
+  const isCollected=collected.includes(item.id);
+  const div=document.createElement("div");
+  div.className="item";
+  div.innerHTML=`<div class="topline"><h3>${item.name}</h3><span class="pill">${isCollected?"COLLECTED":isInspected?"INSPECTED":"UNINSPECTED"}</span></div>
+  ${isInspected?`<p>${item.description}</p>`:`<p class="muted">File not yet inspected.</p>`}
+  <div class="item-actions">
+   <button class="secondary small" onclick="inspectEvidence('${item.id}')">${isInspected?"Review file":"Inspect evidence"}</button>
+   <button class="primary small" onclick="collectEvidence('${item.id}')" ${!isInspected||isCollected?"disabled":""}>Collect</button>
+   ${isCollected?`<button class="danger small" onclick="removeEvidence('${item.id}')">Remove from board</button>`:""}
+  </div>`;
+  el.appendChild(div);
+ });
+}
+
+function inspectEvidence(id){
+ if(!inspected.includes(id))inspected.push(id);
+ renderEvidence();
+}
+
+function collectEvidence(id){
+ if(!inspected.includes(id)||collected.includes(id))return;
+ collected.push(id);
+ renderAll();
+}
+
+function removeEvidence(id){
+ collected=collected.filter(x=>x!==id);
+ selected=selected.filter(x=>x!==id);
+ renderAll();
+}
+
+function renderSuspects(){
+ const el=document.getElementById("suspectList");
+ el.innerHTML="";
+ demoCase.suspects.forEach(person=>{
+  const isOut=eliminated.includes(person.id);
+  const div=document.createElement("div");
+  div.className="item";
+  div.innerHTML=`<div class="topline"><h3>${person.name}</h3><span class="pill">${isOut?"ELIMINATED":"UNDER INVESTIGATION"}</span></div>
+  <p><strong>${person.role}</strong></p><p>${person.description}</p>
+  <button class="${isOut?"secondary":"danger"} small" onclick="toggleElimination('${person.id}')">${isOut?"Restore suspect":"Eliminate suspect"}</button>`;
+  el.appendChild(div);
+ });
+}
+
+function toggleElimination(id){
+ if(eliminated.includes(id))eliminated=eliminated.filter(x=>x!==id);
+ else eliminated.push(id);
+ renderSuspects();
+}
+
+function renderBoard(){
+ const el=document.getElementById("boardList");
+ el.innerHTML="";
+ const button=document.getElementById("connectButton");
+ collected.forEach(id=>{
+  const item=demoCase.evidence.find(x=>x.id===id);
+  const isSelected=selected.includes(id);
+  const div=document.createElement("div");
+  div.className="item";
+  div.innerHTML=`<div class="topline"><h3>${item.name}</h3><span class="pill">${isSelected?"SELECTED":"ON BOARD"}</span></div>
+  <p>${item.description}</p>
+  <button class="secondary small" onclick="toggleSelection('${id}')">${isSelected?"Deselect":"Select for connection"}</button>`;
+  el.appendChild(div);
+ });
+ if(!collected.length)el.innerHTML='<p class="muted">You have not collected any evidence yet. Inspect and collect files first.</p>';
+ button.disabled=selected.length!==2;
+ const list=document.getElementById("connectionsList");
+ list.innerHTML="";
+ if(!connections.length)list.innerHTML='<p class="muted">No connections recorded yet.</p>';
+ connections.forEach(pair=>{
+  const a=demoCase.evidence.find(x=>x.id===pair[0]);
+  const b=demoCase.evidence.find(x=>x.id===pair[1]);
+  const div=document.createElement("div");
+  div.className="item";
+  div.textContent=a.name+" ↔ "+b.name;
+  list.appendChild(div);
+ });
+}
+
+function toggleSelection(id){
+ if(selected.includes(id))selected=selected.filter(x=>x!==id);
+ else if(selected.length<2)selected.push(id);
+ renderBoard();
+}
+
+function connectClues(){
+ if(selected.length!==2)return;
+ const pair=[...selected].sort();
+ const exists=connections.some(c=>c[0]===pair[0]&&c[1]===pair[1]);
+ if(exists){
+  document.getElementById("connectionMessage").textContent="Those clues are already connected.";
+ }else{
+  connections.push(pair);
+  document.getElementById("connectionMessage").textContent="Connection recorded in your preview board. A real case will only award points for meaningful deductions.";
+ }
+ selected=[];
+ renderBoard();
+}
+
+function useHint(level){
+ if(level>hintsUsed+1){
+  document.getElementById("hintReveal").textContent="Reveal the earlier hint first.";
+  return;
+ }
+ if(level<=hintsUsed){
+  document.getElementById("hintReveal").textContent="You have already revealed this hint.";
+  return;
+ }
+ hintsUsed=level;
+ document.getElementById("hintStatus").textContent=hintsUsed+" of 3 hints used. Hint Independence will be affected in the real scoring system.";
+ document.getElementById("hintReveal").innerHTML=`<div class="item"><div class="eyebrow">Hint ${level}</div><p>${demoCase.hints[level-1]}</p></div>`;
+}
+
+function renderAccusation(){
+ const suspect=document.getElementById("accused");
+ const evidence=document.getElementById("supportingEvidence");
+ const oldSuspect=suspect.value,oldEvidence=evidence.value;
+ suspect.innerHTML='<option value="">Choose a suspect</option>';
+ demoCase.suspects.filter(s=>!eliminated.includes(s.id)).forEach(s=>{
+  const option=document.createElement("option");
+  option.value=s.id;option.textContent=s.name;suspect.appendChild(option);
+ });
+ evidence.innerHTML='<option value="">Choose collected evidence</option>';
+ demoCase.evidence.filter(e=>collected.includes(e.id)).forEach(e=>{
+  const option=document.createElement("option");
+  option.value=e.id;option.textContent=e.name;evidence.appendChild(option);
+ });
+ suspect.value=oldSuspect;evidence.value=oldEvidence;
+}
+
+function previewAccusation(){
+ const suspect=document.getElementById("accused").value;
+ const evidence=document.getElementById("supportingEvidence").value;
+ const result=document.getElementById("accusationResult");
+ if(!suspect||!evidence){
+  result.innerHTML='<p class="status">Choose both a suspect and supporting evidence first.</p>';
+  return;
+ }
+ const person=demoCase.suspects.find(s=>s.id===suspect);
+ const clue=demoCase.evidence.find(e=>e.id===evidence);
+ result.innerHTML=`<div class="item"><div class="eyebrow">Accusation preview</div><h3>${person.name}</h3><p>Supporting evidence: ${clue.name}</p><p>This is a preview only. No attempt has been submitted, no leaderboard score has been locked and no official result has been calculated.</p></div>`;
+}
+
+document.getElementById("accused").addEventListener("change",()=>{});
+</script>
+</body>
+</html>
+
