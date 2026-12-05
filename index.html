@@ -423,6 +423,17 @@ function previewAccusation(){
 
 document.getElementById("accused").addEventListener("change",()=>{});
 </script>
-</body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = "https://axyxaplbftvryuemkdkm.supabase.co";
+const SUPABASE_KEY = "sb_publishable_tkPNGIslZmfxXDivFBr3NQ_asMwOINX";
+
+window.db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+console.log("The Daily Case: Supabase connected");
+</script></body>
 </html>
 
