@@ -502,5 +502,143 @@ console.log("The Daily Case: Supabase connected");
   });
 })();
 </script>
+<script>
+(function () {
+  let progressCaseId = null;
+  let progressReady = false;
+  let saveTimer = null;
+  let savedTab = "evidence";
+
+  async function saveProgress() {
+    if (!progressReady || !progressCaseId || !window.db) return;
+
+    const { data: { user }, error: userError } =
+      await window.db.auth.getUser();
+
+    if (userError || !user) return;
+
+    const progress = {
+      inspected: [...inspected],
+      collected: [...collected],
+      eliminated: [...eliminated],
+      selected: [...selected],
+      connections: [...connections],
+      hintsUsed: hintsUsed,
+      currentTab: savedTab,
+      accused: document.getElementById("accused")?.value || ""
+    };
+
+    const { error } = await window.db.rpc("save_case_progress", {
+      p_case_id: progressCaseId,
+      p_progress: progress
+    });
+
+    if (error) console.error("Progress save failed:", error);
+  }
+
+  function queueSave() {
+    if (!progressReady) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveProgress, 500);
+  }
+
+  async function loadProgress(level) {
+    progressReady = false;
+    progressCaseId = "demo-museum-ledger-" + level;
+
+    const { data: { user }, error: userError } =
+      await window.db.auth.getUser();
+
+    if (userError || !user) {
+      progressReady = true;
+      return;
+    }
+
+    const { data, error } = await window.db
+      .from("case_progress")
+      .select("progress")
+      .eq("user_id", user.id)
+      .eq("case_id", progressCaseId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Progress loading failed:", error);
+      progressReady = true;
+      return;
+    }
+
+    if (data?.progress) {
+      const p = data.progress;
+
+      inspected = Array.isArray(p.inspected) ? p.inspected : [];
+      collected = Array.isArray(p.collected) ? p.collected : [];
+      eliminated = Array.isArray(p.eliminated) ? p.eliminated : [];
+      selected = Array.isArray(p.selected) ? p.selected : [];
+      connections = Array.isArray(p.connections) ? p.connections : [];
+      hintsUsed = Number.isInteger(p.hintsUsed) ? p.hintsUsed : 0;
+      savedTab = p.currentTab || "evidence";
+
+      renderAll();
+
+      const tabButton = [...document.querySelectorAll("button")]
+        .find(button =>
+          (button.getAttribute("onclick") || "")
+            .includes("showTab('" + savedTab + "'")
+        );
+
+      showTab(savedTab, tabButton || null);
+
+      const accused = document.getElementById("accused");
+      if (accused && p.accused) accused.value = p.accused;
+    }
+
+    progressReady = true;
+  }
+
+  const originalStartCase = startCase;
+
+  startCase = async function (level) {
+    progressReady = false;
+    progressCaseId = "demo-museum-ledger-" + level;
+    originalStartCase(level);
+    await loadProgress(level);
+  };
+
+  const originalShowTab = showTab;
+
+  showTab = function (name, button) {
+    originalShowTab(name, button);
+    savedTab = name;
+    queueSave();
+  };
+
+  [
+    "inspectEvidence",
+    "collectEvidence",
+    "removeEvidence",
+    "toggleElimination",
+    "toggleSelection",
+    "connectClues",
+    "useHint"
+  ].forEach(function (functionName) {
+    const originalFunction = window[functionName];
+
+    if (typeof originalFunction === "function") {
+      window[functionName] = function (...args) {
+        const result = originalFunction.apply(this, args);
+        queueSave();
+        return result;
+      };
+    }
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") saveProgress();
+  });
+
+  console.log("The Daily Case: autosave system loaded");
+})();
+</script>
+
 </body>
 </html>
