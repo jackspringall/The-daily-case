@@ -158,7 +158,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <p>Select two collected clues and connect them to record a deduction.</p>
   <div id="boardList"></div>
   <button class="primary" id="connectButton" onclick="connectClues()" disabled>Connect selected clues</button>
-  <p id="connectionMessage"></p>
+  <p id="connectionMessage" aria-live="polite"></p>
   <hr>
   <h3>Recorded connections</h3>
   <div id="connectionsList"></div>
@@ -183,7 +183,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
    <p>Gives a stronger direction without naming the culprit.</p>
    <button class="secondary small" onclick="useHint(3)">Reveal hint</button>
   </div>
-  <div id="hintReveal"></div>
+  <div id="hintReveal" aria-live="polite"></div>
  </div>
 
  <div id="accuse" class="tabcontent hidden">
@@ -199,7 +199,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   </select>
   <div class="notice">This preview does not submit or score a real attempt. Official scoring will be validated securely by the server.</div>
   <button class="primary" style="margin-top:15px" onclick="previewAccusation()">Review accusation</button>
-  <div id="accusationResult"></div>
+  <div id="accusationResult" aria-live="polite"></div>
  </div>
 </section>
 </main>
@@ -246,8 +246,10 @@ function startCase(level){
  document.getElementById("caseTitle").textContent=demoCase.title;
  document.getElementById("briefing").textContent=demoCase.briefing;
  document.getElementById("caseNotice").textContent="DEMO PREVIEW · This sample case is for testing the interface. It is not a published daily case and has no official answer or score.";
- document.getElementById("hintReveal").innerHTML="";
- document.getElementById("hintStatus").textContent="No hints used.";
+ document.getElementById("accused").value="";
+ document.getElementById("supportingEvidence").value="";
+ document.getElementById("connectionMessage").textContent="";
+ renderHints();
  document.getElementById("accusationResult").innerHTML="";
  renderAll();
  showTab("evidence",document.querySelector(".tab"));
@@ -326,6 +328,8 @@ function toggleElimination(id){
  if(eliminated.includes(id))eliminated=eliminated.filter(x=>x!==id);
  else eliminated.push(id);
  renderSuspects();
+ renderAccusation();
+ document.getElementById("accusationResult").textContent="";
 }
 
 function renderBoard(){
@@ -383,12 +387,29 @@ function useHint(level){
   return;
  }
  if(level<=hintsUsed){
-  document.getElementById("hintReveal").textContent="You have already revealed this hint.";
+  renderHints();
   return;
  }
  hintsUsed=level;
- document.getElementById("hintStatus").textContent=hintsUsed+" of 3 hints used. Hint Independence will be affected in the real scoring system.";
- document.getElementById("hintReveal").innerHTML=`<div class="item"><div class="eyebrow">Hint ${level}</div><p>${demoCase.hints[level-1]}</p></div>`;
+ renderHints();
+}
+
+function renderHints(){
+ const status=document.getElementById("hintStatus");
+ status.textContent=hintsUsed ? hintsUsed+" of "+demoCase.hints.length+" hints used. Hint Independence will be affected in the real scoring system." : "No hints used.";
+ const reveal=document.getElementById("hintReveal");
+ reveal.replaceChildren();
+ demoCase.hints.slice(0,hintsUsed).forEach((hint,index)=>{
+  const card=document.createElement("div");
+  card.className="item";
+  const heading=document.createElement("div");
+  heading.className="eyebrow";
+  heading.textContent="Hint "+(index+1);
+  const paragraph=document.createElement("p");
+  paragraph.textContent=hint;
+  card.append(heading,paragraph);
+  reveal.appendChild(card);
+ });
 }
 
 function renderAccusation(){
@@ -412,7 +433,7 @@ function previewAccusation(){
  const suspect=document.getElementById("accused").value;
  const evidence=document.getElementById("supportingEvidence").value;
  const result=document.getElementById("accusationResult");
- if(!suspect||!evidence){
+ if(!suspect||!evidence||eliminated.includes(suspect)||!collected.includes(evidence)){
   result.innerHTML='<p class="status">Choose both a suspect and supporting evidence first.</p>';
   return;
  }
@@ -421,19 +442,19 @@ function previewAccusation(){
  result.innerHTML=`<div class="item"><div class="eyebrow">Accusation preview</div><h3>${person.name}</h3><p>Supporting evidence: ${clue.name}</p><p>This is a preview only. No attempt has been submitted, no leaderboard score has been locked and no official result has been calculated.</p></div>`;
 }
 
-document.getElementById("accused").addEventListener("change",()=>{});
+
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPABASE_URL = "https://axyxaplbftvryuemkdkm.supabase.co";
 const SUPABASE_KEY = "sb_publishable_tkPNGIslZmfxXDivFBr3NQ_asMwOINX";
 
-window.db = window.supabase.createClient(
+window.db = window.supabase?.createClient(
   SUPABASE_URL,
   SUPABASE_KEY
 );
 
-console.log("The Daily Case: Supabase connected");
+
   </script>
 <script>
 (function () {
@@ -455,6 +476,12 @@ console.log("The Daily Case: Supabase connected");
   const status = document.getElementById("account-status");
   const email = document.getElementById("account-email");
   const password = document.getElementById("account-password");
+
+  if (!window.db) {
+    status.textContent = "Accounts are unavailable right now. You can still play the demo.";
+    panel.querySelectorAll("input, button").forEach(el => { el.disabled = true; });
+    return;
+  }
 
   function showUser(user) {
     status.textContent = user ? "Logged in as " + user.email : "Create an account or log in.";
@@ -504,139 +531,173 @@ console.log("The Daily Case: Supabase connected");
 </script>
 <script>
 (function () {
-  let progressCaseId = null;
-  let progressReady = false;
-  let saveTimer = null;
-  let savedTab = "evidence";
+  const tabs=new Set(["evidence","suspects","board","hints","accuse"]);
+  const difficulties=new Set(["rookie","investigator","master"]);
+  const evidenceIds=new Set(demoCase.evidence.map(e=>e.id));
+  const suspectIds=new Set(demoCase.suspects.map(s=>s.id));
+  const idList=(value,allowed)=>[...new Set(Array.isArray(value) ? value.filter(id=>allowed.has(id)) : [])];
+  const game=document.getElementById("game");
+  const status=document.createElement("p");
+  status.setAttribute("role","status");
+  status.className="muted";
+  game.prepend(status);
+  let active=null;
+  let generation=0;
+  let timer;
+  let tab="evidence";
+  let pending=Promise.resolve();
+  let owner=null;
 
-  async function saveProgress() {
-    if (!progressReady || !progressCaseId || !window.db) return;
+  function pause(value){
+    game.querySelectorAll(".tab, .tabcontent").forEach(el=>{el.inert=value;});
+  }
 
-    const { data: { user }, error: userError } =
-      await window.db.auth.getUser();
-
-    if (userError || !user) return;
-
-    const progress = {
-      inspected: [...inspected],
-      collected: [...collected],
-      eliminated: [...eliminated],
-      selected: [...selected],
-      connections: [...connections],
-      hintsUsed: hintsUsed,
-      currentTab: savedTab,
-      accused: document.getElementById("accused")?.value || ""
+  function flush(){
+    clearTimeout(timer);
+    const run=active;
+    if(!run?.ready||!run.dirty||!run.userId||!window.db) return pending;
+    run.dirty=false;
+    const snapshot={
+      inspected:[...inspected], collected:[...collected], eliminated:[...eliminated],
+      selected:[...selected], connections:connections.map(pair=>[...pair]),
+      hintsUsed, currentTab:tab, accused:document.getElementById("accused").value,
+      supportingEvidence:document.getElementById("supportingEvidence").value
     };
-
-    const { error } = await window.db.rpc("save_case_progress", {
-      p_case_id: progressCaseId,
-      p_progress: progress
+    if(active===run) status.textContent="Saving progress…";
+    pending=pending.catch(()=>{}).then(async()=>{
+      const auth=await window.db.auth.getSession();
+      if(auth.data?.session?.user?.id!==run.userId) return;
+      const {error}=await window.db.rpc("save_case_progress",{p_case_id:run.caseId,p_progress:snapshot});
+      if(error) throw error;
+      if(active===run&&!run.dirty) status.textContent="Progress saved.";
+    }).catch(()=>{
+      if(active===run){
+        run.dirty=true;
+        status.textContent="Progress wasn’t saved. Continue playing or retry before leaving.";
+        const retry=document.createElement("button");
+        retry.type="button"; retry.textContent="Retry save"; retry.onclick=flush;
+        status.append(" ",retry);
+      }
     });
-
-    if (error) console.error("Progress save failed:", error);
+    return pending;
   }
 
-  function queueSave() {
-    if (!progressReady) return;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveProgress, 500);
+  function queue(){
+    if(!active?.ready||!active.userId) return;
+    active.dirty=true;
+    status.textContent="Unsaved progress…";
+    clearTimeout(timer);
+    timer=setTimeout(flush,350);
   }
 
-  async function loadProgress(level) {
-    progressReady = false;
-    progressCaseId = "demo-museum-ledger-" + level;
-
-    const { data: { user }, error: userError } =
-      await window.db.auth.getUser();
-
-    if (userError || !user) {
-      progressReady = true;
-      return;
+  function restore(value){
+    const p=value&&typeof value==="object" ? value : {};
+    inspected=idList(p.inspected,evidenceIds);
+    collected=idList(p.collected,new Set(inspected));
+    eliminated=idList(p.eliminated,suspectIds);
+    selected=idList(p.selected,new Set(collected)).slice(0,2);
+    const pairs=new Map();
+    for(const pair of Array.isArray(p.connections)?p.connections:[]){
+      if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||!pair.every(id=>evidenceIds.has(id))) continue;
+      const ordered=[...pair].sort();
+      pairs.set(ordered.join(","),ordered);
     }
-
-    const { data, error } = await window.db
-      .from("case_progress")
-      .select("progress")
-      .eq("user_id", user.id)
-      .eq("case_id", progressCaseId)
-      .maybeSingle();
-
-    if (error) {
-      console.error("Progress loading failed:", error);
-      progressReady = true;
-      return;
-    }
-
-    if (data?.progress) {
-      const p = data.progress;
-
-      inspected = Array.isArray(p.inspected) ? p.inspected : [];
-      collected = Array.isArray(p.collected) ? p.collected : [];
-      eliminated = Array.isArray(p.eliminated) ? p.eliminated : [];
-      selected = Array.isArray(p.selected) ? p.selected : [];
-      connections = Array.isArray(p.connections) ? p.connections : [];
-      hintsUsed = Number.isInteger(p.hintsUsed) ? p.hintsUsed : 0;
-      savedTab = p.currentTab || "evidence";
-
-      renderAll();
-
-      const tabButton = [...document.querySelectorAll("button")]
-        .find(button =>
-          (button.getAttribute("onclick") || "")
-            .includes("showTab('" + savedTab + "'")
-        );
-
-      showTab(savedTab, tabButton || null);
-
-      const accused = document.getElementById("accused");
-      if (accused && p.accused) accused.value = p.accused;
-    }
-
-    progressReady = true;
+    connections=[...pairs.values()];
+    hintsUsed=Number.isInteger(p.hintsUsed) ? Math.min(demoCase.hints.length,Math.max(0,p.hintsUsed)) : 0;
+    renderAll();
+    renderHints();
+    tab=tabs.has(p.currentTab)?p.currentTab:"evidence";
+    const tabButton=[...game.querySelectorAll(".tab")].find(button=>button.getAttribute("onclick")?.includes("showTab('"+tab+"'"));
+    originalShowTab(tab,tabButton);
+    document.getElementById("accused").value=suspectIds.has(p.accused)&&!eliminated.includes(p.accused) ? p.accused : "";
+    document.getElementById("supportingEvidence").value=collected.includes(p.supportingEvidence) ? p.supportingEvidence : "";
   }
 
-  const originalStartCase = startCase;
+  const originalShowTab=showTab;
+  showTab=function(name,button){
+    if(!tabs.has(name)) return;
+    originalShowTab(name,button);
+    tab=name;
+    queue();
+  };
 
-  startCase = async function (level) {
-    progressReady = false;
-    progressCaseId = "demo-museum-ledger-" + level;
+  const originalStartCase=startCase;
+  startCase=async function(level){
+    if(!difficulties.has(level)) return;
+    const previousWrite=flush();
+    const ticket=++generation;
+    const run={caseId:"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false};
+    active=run;
     originalStartCase(level);
-    await loadProgress(level);
+    pause(true);
+    status.textContent="Loading saved investigation…";
+    try{
+      await previousWrite;
+      if(ticket!==generation) return;
+      const auth=window.db ? await window.db.auth.getSession() : null;
+      if(ticket!==generation) return;
+      if(auth?.error) throw auth.error;
+      run.userId=auth?.data?.session?.user?.id||null;
+      owner=run.userId;
+      if(!run.userId){
+        status.textContent="Log in to save demo progress across devices.";
+        return;
+      }
+      const {data,error}=await window.db.from("case_progress").select("progress")
+        .eq("user_id",run.userId).eq("case_id",run.caseId).maybeSingle();
+      if(ticket!==generation) return;
+      if(error) throw error;
+      if(data?.progress) restore(data.progress);
+      run.ready=true;
+      status.textContent=data?.progress?"Saved investigation restored.":"Progress will save as you play.";
+    }catch{
+      if(ticket===generation) status.textContent="Couldn’t load cloud progress. Saving is off to protect your old progress. Reopen the case to retry.";
+    }finally{
+      if(ticket===generation) pause(false);
+    }
   };
 
-  const originalShowTab = showTab;
-
-  showTab = function (name, button) {
-    originalShowTab(name, button);
-    savedTab = name;
-    queueSave();
+  const originalHome=goHome;
+  goHome=async function(){
+    const run=active;
+    await flush();
+    if(active!==run) return;
+    if(run?.dirty) return;
+    generation++;
+    active=null;
+    originalHome();
   };
 
-  [
-    "inspectEvidence",
-    "collectEvidence",
-    "removeEvidence",
-    "toggleElimination",
-    "toggleSelection",
-    "connectClues",
-    "useHint"
-  ].forEach(function (functionName) {
-    const originalFunction = window[functionName];
-
-    if (typeof originalFunction === "function") {
-      window[functionName] = function (...args) {
-        const result = originalFunction.apply(this, args);
-        queueSave();
-        return result;
-      };
+  for(const name of ["inspectEvidence","collectEvidence","removeEvidence","toggleElimination","toggleSelection","connectClues","useHint"]){
+    const original=window[name];
+    window[name]=function(...args){
+      const result=original.apply(this,args);
+      queue();
+      return result;
+    };
+  }
+  for(const id of ["accused","supportingEvidence"]){
+    document.getElementById(id).addEventListener("change",()=>{
+      document.getElementById("accusationResult").textContent="";
+      queue();
+    });
+  }
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="hidden") void flush();
+  });
+  window.db?.auth.onAuthStateChange((event,session)=>{
+    const next=session?.user?.id||null;
+    if(event==="INITIAL_SESSION"){owner=next;return;}
+    if(next===owner) return;
+    owner=next;
+    if(active){
+      clearTimeout(timer);
+      generation++;
+      active=null;
+      pause(false);
+      originalHome();
     }
   });
-
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "hidden") saveProgress();
-  });
-
-  console.log("The Daily Case: autosave system loaded");
 })();
 </script>
 
