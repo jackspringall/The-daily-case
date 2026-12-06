@@ -15,6 +15,8 @@ with expected_rls(table_name) as (
  ('anon','public.daily_case_play(text,text,integer,text,text,text[],jsonb)',false),
  ('authenticated','public.daily_case_play(text,text,integer,text,text,text[],jsonb)',true),
  ('authenticated','public.save_case_progress(text,jsonb)',true),
+ ('authenticated','public.daily_case_save_versioned(text,jsonb,integer)',true),
+ ('anon','public.daily_case_save_versioned(text,jsonb,integer)',false),
  ('anon','public.save_case_progress(text,jsonb)',false),
  ('authenticated','public.daily_case_ranked_profile()',true),
  ('authenticated','public.daily_case_leaderboard(text,text,integer)',true),

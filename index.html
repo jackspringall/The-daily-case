@@ -735,10 +735,59 @@ window.db = window.supabase?.createClient(
     game.querySelectorAll(".tab, .tabcontent").forEach(el=>{el.inert=value;});
   }
 
+  function showSaveConflict(run,remote){
+    run.conflict=remote;
+    run.dirty=true;
+    pause(true);
+    status.textContent="This case has a different save from another tab or device. Choose which version to keep.";
+    const load=document.createElement("button");
+    load.type="button";load.textContent="Load the other save";
+    load.onclick=async()=>{
+      if(active!==run||run.conflict!==remote) return;
+      load.disabled=true;keep.disabled=true;
+      try{
+        if(run.ranked){
+          const opened=await window.db.rpc("daily_case_play",{p_case_id:run.caseId,p_action:"start"});
+          if(active!==run||run.conflict!==remote) return;
+          if(opened.error||!opened.data) throw new Error("Couldn’t reopen this case");
+          if(opened.data.locked){
+            run.conflict=null;run.dirty=false;run.locked=true;run.ready=false;
+            document.getElementById("caseNotice").textContent="Practice replay. Your original score won’t change.";
+            showOfficial(opened.data);pause(false);
+            status.textContent="The first score was already recorded in another tab or device.";
+            return;
+          }
+          caseView.hints=Array.isArray(opened.data.hints)?opened.data.hints:[];
+        }
+        const {data,error}=await window.db.from("case_progress").select("progress,save_revision")
+          .eq("user_id",run.userId).eq("case_id",run.caseId).maybeSingle();
+        if(active!==run||run.conflict!==remote) return;
+        if(error||data&&(!Number.isInteger(data.save_revision)||data.save_revision<1)) throw new Error("Save not loaded");
+        run.revision=data?.save_revision??0;run.dirty=false;run.conflict=null;
+        restore(data?.progress);pause(false);
+        status.textContent="Saved investigation restored.";
+      }catch{
+        if(active===run&&run.conflict===remote){
+          status.firstChild.textContent="Couldn’t load the other save. Try again, or choose to replace it.";
+          load.disabled=false;keep.disabled=false;
+        }
+      }
+    };
+    const keep=document.createElement("button");
+    keep.type="button";keep.textContent="Replace it with this tab’s progress";
+    keep.onclick=()=>{
+      if(active!==run||run.conflict!==remote) return;
+      run.conflict=null;run.revision=remote.revision;
+      pause(false);
+      void flush();
+    };
+    status.append(" ",load," ",keep);
+  }
+
   function flush(){
     clearTimeout(timer);
     const run=active;
-    if(!run?.ready||!run.dirty||!run.userId||!window.db) return pending;
+    if(!run?.ready||!run.dirty||run.conflict||!run.userId||!window.db) return pending;
     run.dirty=false;
     const snapshot={
       inspected:[...inspected], collected:[...collected], eliminated:[...eliminated],
@@ -749,9 +798,14 @@ window.db = window.supabase?.createClient(
     if(active===run) status.textContent="Saving progress…";
     pending=pending.catch(()=>{}).then(async()=>{
       const auth=await window.db.auth.getSession();
-      if(auth.data?.session?.user?.id!==run.userId) return;
-      const {error}=await window.db.rpc("save_case_progress",{p_case_id:run.caseId,p_progress:snapshot});
-      if(error) throw error;
+      if(auth.data?.session?.user?.id!==run.userId||active!==run||run.conflict) return;
+      const {data,error}=await window.db.rpc("daily_case_save_versioned",{
+        p_case_id:run.caseId,p_progress:snapshot,p_expected:run.revision
+      });
+      if(active!==run) return;
+      if(error||typeof data?.saved!=="boolean"||!Number.isInteger(data.revision)||data.revision<0) throw error||new Error("Save not confirmed");
+      if(!data.saved){showSaveConflict(run,data);return;}
+      run.revision=data.revision;
       if(active===run&&!run.dirty) status.textContent="Progress saved.";
     }).catch(()=>{
       if(active===run){
@@ -766,7 +820,7 @@ window.db = window.supabase?.createClient(
   }
 
   function queue(){
-    if(!active?.ready||!active.userId) return;
+    if(!active?.ready||!active.userId||active.conflict) return;
     active.dirty=true;
     status.textContent="Unsaved progress…";
     clearTimeout(timer);
@@ -823,9 +877,11 @@ window.db = window.supabase?.createClient(
       row=data.find(c=>c.id===row.id&&c.difficulty==="master");
       if(!validCase(row)) return;
     }
-    const previousWrite=flush();
+    const leaving=active;
+    await flush();
+    if(requested!==selection||active!==leaving||leaving?.dirty) return;
     const ticket=++generation;
-    const run={caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false};
+    const run={caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false,revision:0,conflict:null};
     active=run;
     rankedMode=!!row;
     caseView=row?{...row,hints:[]}:demoCase;
@@ -833,7 +889,6 @@ window.db = window.supabase?.createClient(
     pause(true);
     status.textContent="Loading saved investigation…";
     try{
-      await previousWrite;
       if(ticket!==generation) return;
       const auth=window.db ? await window.db.auth.getSession() : null;
       if(ticket!==generation) return;
@@ -866,11 +921,12 @@ window.db = window.supabase?.createClient(
           renderHints();
         }
       }
-      const {data,error}=await window.db.from("case_progress").select("progress")
+      const {data,error}=await window.db.from("case_progress").select("progress,save_revision")
         .eq("user_id",run.userId).eq("case_id",run.caseId).maybeSingle();
       if(ticket!==generation) return;
       if(error) throw error;
-      if(data?.progress&&!run.locked) restore(data.progress);
+      if(data && (!Number.isInteger(data.save_revision)||data.save_revision<1)) throw new Error("Missing save revision");
+      if(data?.progress&&!run.locked){run.revision=data.save_revision;restore(data.progress);}
       if(run.locked){
         status.textContent="Replay is unranked and does not replace your saved attempt.";
         return;
@@ -909,7 +965,7 @@ window.db = window.supabase?.createClient(
     const run=active;
     if(!run?.ranked){demoHint(level);queue();return;}
     if(run.locked){status.textContent="This is a practice replay. Your earlier result is locked.";return;}
-    if(run.busy||!run.ready) return;
+    if(run.busy||!run.ready||run.conflict) return;
     run.busy=true;
     try{
       const {data,error}=await window.db.rpc("daily_case_play",{p_case_id:run.caseId,p_action:"hint",p_level:level});
@@ -946,7 +1002,7 @@ window.db = window.supabase?.createClient(
       run.busy=true;submit.disabled=true;pause(true);
       try{
         await flush();
-        if(active!==run) return;
+        if(active!==run||run.dirty||run.conflict) return;
         const {error,data}=await window.db.rpc("daily_case_play",{
           p_case_id:run.caseId,p_action:"submit",p_accused,p_support,
           p_eliminated:[...eliminated],p_connections:connections.map(pair=>[...pair])
@@ -962,7 +1018,7 @@ window.db = window.supabase?.createClient(
         if(active===run) status.textContent="Submission wasn’t confirmed. Retry to recover your first score.";
       }finally{
         run.busy=false;
-        if(active===run){pause(false);submit.disabled=false;}
+        if(active===run){pause(!!run.conflict);submit.disabled=false;}
       }
     };
   };

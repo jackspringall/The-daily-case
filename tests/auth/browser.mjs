@@ -66,7 +66,7 @@ try {
  start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
  await wait(async()=> (await fetch(local(port.auth)+"/health")).ok);
  await sql.query(read(path.join(fixtures,"progress.sql")));
- for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql","release-hardening.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
+ for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql","release-hardening.sql","save-revisions.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
  const gate=(await sql.query(read(path.join(root,"supabase/staging/verify-free-beta.sql")))).rows;
  assert.deepEqual(gate.filter(row=>!row.passed),[]);
  const source={
@@ -143,6 +143,28 @@ try {
  assert.equal(await b.locator("#accused").inputValue(),"suspect-one");
  assert.equal(await b.locator("#supportingEvidence").inputValue(),"clue-first");
  await b.getByRole("button",{name:"Hints",exact:true}).click();await checkText(b,"#hintStatus","1 of 3");
+ await b.getByRole("button",{name:"Reveal hint"}).nth(1).click();
+ await checkText(b,"#hintStatus","2 of 3");
+ // Same account, two simultaneous browsers. An older revision cannot overwrite a save.
+ await checkText(b,"#game [role=status]","Progress saved");
+ await a.locator("#accused").selectOption("suspect-two");
+ await checkText(a,"#game [role=status]","different save");
+ const remote=(await b.evaluate(async()=>window.db.from("case_progress").select("progress").eq("case_id","auth-fixture").single())).data;
+ assert.equal(remote.progress.accused,"suspect-one");
+ await a.getByRole("button",{name:"Load the other save"}).click();
+ await checkText(a,"#game [role=status]","Saved investigation restored");
+ await a.getByRole("button",{name:"Hints",exact:true}).click();
+ await checkText(a,"#hintStatus","2 of 3");
+ await a.getByRole("button",{name:"Accusation",exact:true}).click();
+ await a.locator("#accused").selectOption("suspect-two");
+ await checkText(a,"#game [role=status]","Progress saved");
+ await b.getByRole("button",{name:"Accusation",exact:true}).click();
+ await b.locator("#accused").selectOption("suspect-one");
+ await checkText(b,"#game [role=status]","different save");
+ await b.getByRole("button",{name:"Replace it with this tab’s progress"}).click();
+ await checkText(b,"#game [role=status]","Progress saved");
+ const replaced=(await a.evaluate(async()=>window.db.from("case_progress").select("progress").eq("case_id","auth-fixture").single())).data;
+ assert.equal(replaced.progress.accused,"suspect-one");
  const other="player-two@example.test";
  const c=await newPage();await enter(c,other);await c.click("#account-signup");
  await checkText(c,"#account-status","Check your email");await confirm(other);
@@ -162,7 +184,7 @@ try {
  assert.deepEqual(closedWrites,{insert:true,unknown:true,big:true,demo:true,priv:true});
  await b.click("#account-logout");await checkText(b,"#account-status","Create an account");
  assert.equal(await b.locator("#game").isVisible(),false);
- console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, blocked arbitrary writes/solutions, compatible demo saves and logout.");
+ console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, version-conflict resolution, blocked arbitrary writes and compatible demo saves and logout.");
 }finally{
  if(sql)await sql.end();
  if(browser)await browser.close();
