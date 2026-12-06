@@ -1,0 +1,161 @@
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import {fileURLToPath} from "node:url";
+import {spawn,execFileSync} from "node:child_process";
+import pg from "pg";
+import {createServer} from "node:http";
+import {randomBytes} from "node:crypto";
+import {SMTPServer} from "smtp-server";
+import {once} from "node:events";
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+const require=createRequire(import.meta.url);
+const local=port=>"http://127.0.0.1:"+port;
+const port={pg:54622,auth:54623,rest:54624,web:54625,smtp:54626};
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../..");
+const fixtures=path.join(root,"tests/auth");
+for(const name of ["AUTH_BINARY","AUTH_MIGRATIONS","POSTGREST_BINARY","CHROMIUM_PATH","PG_NATIVE_DIR"])
+ if(!process.env[name])throw new Error("Set "+name+" to a local test dependency");
+const native=path.resolve(process.env.PG_NATIVE_DIR);
+const pgUrl=(who)=>"postgres://"+who+":local_test_only@127.0.0.1:"+port.pg+"/postgres";
+const state=fs.mkdtempSync(path.join(os.tmpdir(),"daily-case-auth-"));
+const jwt=randomBytes(48).toString("hex");
+const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
+const children=[];
+function start(cmd,args,env,name){
+ const log=fs.openSync(state+"/"+name+".log","w");
+ const child=spawn(cmd,args,{env:{...process.env,...env},stdio:["ignore",log,log]});
+ children.push(child);return child;
+}
+async function wait(fn){
+ let last;
+ for(let i=0;i<90;i++){try{const result=await fn();if(result)return result;}catch(e){last=e;}await sleep(250);}
+ throw last||new Error("Timed out");
+}
+const read=p=>fs.readFileSync(p,"utf8");
+const password="Local-Test-Password-563!";
+const apiKey="local_only_no_gateway_key";
+const inbox=new Map();
+const smtp=new SMTPServer({disabledCommands:["AUTH","STARTTLS"],hideSTARTTLS:true,authOptional:true,
+ onData(stream,session,callback){
+  let body="";
+  stream.on("data",b=>body+=b.toString());
+  stream.once("end",()=>{for(const x of session.envelope.rcptTo)inbox.set(x.address,body);callback();});
+ }});
+let web,browser,sql;
+try {
+ fs.writeFileSync(state+"/pw","local_test_only\n",{mode:0o600});
+ const lib={LD_LIBRARY_PATH:native+"/lib"};
+ execFileSync(native+"/bin/initdb",["-D",state+"/pg","-U","postgres","--pwfile="+state+"/pw","--auth=scram-sha-256","--no-locale"],{env:{...process.env,...lib}});
+ start(native+"/bin/postgres",["-D",state+"/pg","-h","127.0.0.1","-p",String(port.pg),"-c","unix_socket_directories="],lib,"postgres");
+ sql=new pg.Pool({connectionString:pgUrl("postgres"),connectionTimeoutMillis:1500});
+ await wait(async()=>{await sql.query("select 1");return true});
+ await sql.query(read(path.join(fixtures,"base.sql")));
+ await new Promise(resolve=>smtp.listen(port.smtp,"127.0.0.1",resolve));
+ const env={
+  DATABASE_URL:pgUrl("postgres")+"?options=-csearch_path%3Dauth%2Cpublic",GOTRUE_DB_DRIVER:"postgres",GOTRUE_DB_NAMESPACE:"auth",
+  GOTRUE_API_HOST:"127.0.0.1",GOTRUE_API_PORT:String(port.auth),PORT:String(port.auth),
+  API_EXTERNAL_URL:local(port.web),GOTRUE_SITE_URL:local(port.web),
+  GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_EXP:"3600",GOTRUE_JWT_DEFAULT_GROUP_NAME:"authenticated",GOTRUE_JWT_AUD:"authenticated",
+  GOTRUE_EXTERNAL_EMAIL_ENABLED:"true",GOTRUE_DISABLE_SIGNUP:"false",GOTRUE_MAILER_AUTOCONFIRM:"false",
+  GOTRUE_SMTP_HOST:"127.0.0.1",GOTRUE_SMTP_PORT:String(port.smtp),GOTRUE_SMTP_ADMIN_EMAIL:"dailycase@example.test",
+  GOTRUE_SMTP_SENDER_NAME:"Local Daily Case",GOTRUE_SMTP_MAX_FREQUENCY:"0s",GOTRUE_MAILER_URLPATHS_CONFIRMATION:"/auth/v1/verify",
+ };
+ execFileSync(process.env.AUTH_BINARY,["migrate"],{env:{...process.env,...env,GOTRUE_DB_MIGRATIONS_PATH:process.env.AUTH_MIGRATIONS},stdio:"pipe"});
+ start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
+ await wait(async()=> (await fetch(local(port.auth)+"/health")).ok);
+ await sql.query(read(path.join(fixtures,"progress.sql")));
+ for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
+ const source={
+   id:"auth-fixture",title:"Synthetic browser test",briefing:"This is a test fixture.",
+   suspects:[{id:"suspect-one",name:"Test One",description:"Fixture",role:"Staff"},{id:"suspect-two",name:"Test Two",description:"Fixture",role:"Staff"}],
+   evidence:[{id:"clue-first",name:"First sample clue",description:"Fixture"},{id:"clue-second",name:"Second sample clue",description:"Fixture"}],
+   solution:{culprit_id:"suspect-one",correct_connections:[["clue-first","clue-second"]],hints:["Hint 1","Hint 2","Hint 3"],supporting_evidence:["clue-first"]}
+ };
+ await sql.query(`insert into daily_cases(id,difficulty,status,published_at,suspects,evidence,case_date,title,briefing)
+ values($1,'rookie','published',now(),$2,$3,(now() at time zone 'Europe/London')::date,$4,$5)`,
+ [source.id,JSON.stringify(source.suspects),JSON.stringify(source.evidence),source.title,JSON.stringify(source.briefing)]);
+ await sql.query("insert into case_solutions values($1,$2,$3,$4)",[source.id,source.solution.culprit_id,JSON.stringify(source.solution.correct_connections),JSON.stringify({hints:source.solution.hints,supporting_evidence:source.solution.supporting_evidence})]);
+ start(process.env.POSTGREST_BINARY,[],{PGRST_DB_URI:pgUrl("authenticator"),PGRST_DB_SCHEMAS:"public",PGRST_DB_ANON_ROLE:"anon",
+    PGRST_JWT_SECRET:jwt,PGRST_SERVER_HOST:"127.0.0.1",PGRST_SERVER_PORT:String(port.rest)},"postgrest");
+ await wait(async()=> (await fetch(local(port.rest)+"/daily_cases")).ok);
+ const html=read(path.join(root,"index.html")).replace("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2","/supabase.js")
+  .replace(/const SUPABASE_URL = ".*?";/,'const SUPABASE_URL = "'+local(port.web)+'";')
+  .replace(/const SUPABASE_KEY = ".*?";/,'const SUPABASE_KEY = "'+apiKey+'";');
+ const libjs=read(path.join(root,"node_modules/@supabase/supabase-js/dist/umd/supabase.js"));
+ web=createServer(async(req,res)=>{
+  if(req.url==="/supabase.js"){res.writeHead(200,{"Content-Type":"application/javascript"});return res.end(libjs);}
+  if(!/^\/(auth|rest)\/v1\//.test(req.url)){res.writeHead(200,{"Content-Type":"text/html"});return res.end(html);}
+  const isAuth=req.url.startsWith("/auth/");
+  const target=local(isAuth?port.auth:port.rest)+req.url.replace(/^\/(auth|rest)\/v1/,"");
+  const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>!["host","content-length","connection","accept-encoding"].includes(k)));
+  // The local stand-in for the Supabase gateway strips the public project key for guests.
+  if(headers.authorization==="Bearer "+apiKey)delete headers.authorization;
+  try{
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const upstream=await fetch(target,{method:req.method,headers,redirect:"manual",
+    ...(chunks.length?{body:Buffer.concat(chunks)}:{})});
+   for(const [k,v] of upstream.headers)if(!["content-length","content-encoding","transfer-encoding"].includes(k))res.setHeader(k,v);
+   res.writeHead(upstream.status);res.end(Buffer.from(await upstream.arrayBuffer()));
+  }catch{res.writeHead(502);res.end("Unavailable");}
+ });
+ web.listen(port.web,"127.0.0.1");await once(web,"listening");
+ const chromium=require("playwright").chromium;
+ const executablePath=process.env.CHROMIUM_PATH;
+ browser=await chromium.launch({executablePath,headless:true});
+ const newPage=async()=>{const ctx=await browser.newContext({viewport:{width:390,height:844}});const page=await ctx.newPage();await page.goto(local(port.web));return page;};
+ const enter=async(page,email)=>{await page.fill("#account-email",email);await page.fill("#account-password",password);};
+ const checkText=async(page,sel,txt)=>page.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[sel,txt]);
+ const confirm=async(email)=>{
+   const body=await wait(()=>inbox.get(email));
+   const text=body.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/&amp;/g,"&");
+   const match=text.match(/http:\/\/127\.0\.0\.1:\d+\/auth\/v1\/verify\?[^\s"<>]+/);
+   if(!match)throw new Error("No local confirmation link");
+   const response=await fetch(match[0],{redirect:"manual"});
+   assert.equal(response.status,303);
+ };
+ const email="player-one@example.test";
+ const a=await newPage();await enter(a,email);await a.click("#account-signup");
+ await checkText(a,"#account-status","Check your email");
+ await a.click("#account-login");
+ await checkText(a,"#account-status","Email not confirmed");
+ await confirm(email);
+ await a.click("#account-login");
+ await checkText(a,"#account-status","Logged in as");
+ const startCase=page=>page.getByRole("button",{name:/Rookie: /}).click();
+ await startCase(a);
+ await checkText(a,"#game [role=status]","Progress will save");
+ await a.locator('button[onclick="inspectEvidence(\'clue-first\')"]').click();
+ await a.locator('button[onclick="collectEvidence(\'clue-first\')"]').click();
+ await a.getByRole("button",{name:"Hints",exact:true}).click();
+ await a.getByRole("button",{name:"Reveal hint"}).first().click();
+ await checkText(a,"#hintStatus","1 of 3");
+ await a.getByRole("button",{name:"Accusation",exact:true}).click();
+ await a.locator("#accused").selectOption("suspect-one");
+ await a.locator("#supportingEvidence").selectOption("clue-first");
+ await checkText(a,"#game [role=status]","Progress saved");
+ const b=await newPage();
+ await enter(b,email);await b.click("#account-login");await checkText(b,"#account-status","Logged in as");
+ await startCase(b);await checkText(b,"#game [role=status]","Saved investigation restored");
+ assert.equal(await b.locator("#accused").inputValue(),"suspect-one");
+ assert.equal(await b.locator("#supportingEvidence").inputValue(),"clue-first");
+ await b.getByRole("button",{name:"Hints",exact:true}).click();await checkText(b,"#hintStatus","1 of 3");
+ const other="player-two@example.test";
+ const c=await newPage();await enter(c,other);await c.click("#account-signup");
+ await checkText(c,"#account-status","Check your email");await confirm(other);
+ await c.click("#account-login");await checkText(c,"#account-status","Logged in as");
+ await startCase(c);await checkText(c,"#game [role=status]","Progress will save");
+ assert.equal(await c.locator("#accused").inputValue(),"");
+ const rows= await c.evaluate(async()=>window.db.from("case_progress").select("case_id"));
+ assert.deepEqual(rows.data,[]);
+ await b.click("#account-logout");await checkText(b,"#account-status","Create an account");
+ assert.equal(await b.locator("#game").isVisible(),false);
+ console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation and logout.");
+}finally{
+ if(sql)await sql.end();
+ if(browser)await browser.close();
+ web?.close();smtp.close();
+ for(const child of children.toReversed())child.kill("SIGTERM");
+ console.log("Local diagnostic logs:",state);
+}
