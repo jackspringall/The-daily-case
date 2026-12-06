@@ -133,10 +133,10 @@ try {
  await checkText(a,"#game [role=status]","Progress will save");
  await a.locator('button[onclick="inspectEvidence(\'clue-first\')"]').click();
  await a.locator('button[onclick="collectEvidence(\'clue-first\')"]').click();
- await a.getByRole("button",{name:"Hints",exact:true}).click();
+ await a.getByRole("tab",{name:"Hints",exact:true}).click();
  await a.getByRole("button",{name:"Reveal hint"}).first().click();
  await checkText(a,"#hintStatus","1 of 3");
- await a.getByRole("button",{name:"Accusation",exact:true}).click();
+ await a.getByRole("tab",{name:"Accusation",exact:true}).click();
  await a.locator("#accused").selectOption("suspect-one");
  await a.locator("#supportingEvidence").selectOption("clue-first");
  await checkText(a,"#game [role=status]","Progress saved");
@@ -145,7 +145,7 @@ try {
  await startCase(b);await checkText(b,"#game [role=status]","Saved investigation restored");
  assert.equal(await b.locator("#accused").inputValue(),"suspect-one");
  assert.equal(await b.locator("#supportingEvidence").inputValue(),"clue-first");
- await b.getByRole("button",{name:"Hints",exact:true}).click();await checkText(b,"#hintStatus","1 of 3");
+ await b.getByRole("tab",{name:"Hints",exact:true}).click();await checkText(b,"#hintStatus","1 of 3");
  await b.getByRole("button",{name:"Reveal hint"}).nth(1).click();
  await checkText(b,"#hintStatus","2 of 3");
  // Same account, two simultaneous browsers. An older revision cannot overwrite a save.
@@ -156,12 +156,12 @@ try {
  assert.equal(remote.progress.accused,"suspect-one");
  await a.getByRole("button",{name:"Load the other save"}).click();
  await checkText(a,"#game [role=status]","Saved investigation restored");
- await a.getByRole("button",{name:"Hints",exact:true}).click();
+ await a.getByRole("tab",{name:"Hints",exact:true}).click();
  await checkText(a,"#hintStatus","2 of 3");
- await a.getByRole("button",{name:"Accusation",exact:true}).click();
+ await a.getByRole("tab",{name:"Accusation",exact:true}).click();
  await a.locator("#accused").selectOption("suspect-two");
  await checkText(a,"#game [role=status]","Progress saved");
- await b.getByRole("button",{name:"Accusation",exact:true}).click();
+ await b.getByRole("tab",{name:"Accusation",exact:true}).click();
  await b.locator("#accused").selectOption("suspect-one");
  await checkText(b,"#game [role=status]","different save");
  await b.getByRole("button",{name:"Replace it with this tab’s progress"}).click();

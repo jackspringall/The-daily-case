@@ -41,8 +41,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .topline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--gold);font-size:10px;letter-spacing:1px}
-.tabs{display:flex;gap:7px;overflow-x:auto;padding:3px 0 10px;margin:16px 0}
-.tab{white-space:nowrap;background:var(--panel);color:var(--muted);border:1px solid var(--line);padding:10px 13px;border-radius:8px;cursor:pointer}
+.tabs{display:flex;flex-wrap:wrap;gap:7px;padding:4px 0 10px;margin:16px 0}
+.tab{white-space:nowrap;background:var(--panel);color:var(--muted);border:1px solid var(--line);min-height:44px;padding:10px 13px;border-radius:8px;cursor:pointer}
 .tab.active{border-color:var(--gold);color:var(--gold)}
 .item{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:15px;margin:10px 0}
 .item p{font-size:13px;margin:7px 0}
@@ -159,27 +159,27 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <span class="pill" id="progressLabel">0 clues collected</span>
  </div>
 
- <div class="tabs">
-  <button class="tab active" onclick="showTab('evidence',this)">Evidence</button>
-  <button class="tab" onclick="showTab('suspects',this)">Suspects</button>
-  <button class="tab" onclick="showTab('board',this)">Board</button>
-  <button class="tab" onclick="showTab('hints',this)">Hints</button>
-  <button class="tab" onclick="showTab('accuse',this)">Accusation</button>
+ <div class="tabs" role="tablist" aria-label="Investigation sections">
+  <button type="button" class="tab active" role="tab" id="tab-evidence" aria-controls="evidence" aria-selected="true" tabindex="0" onclick="showTab('evidence')">Evidence</button>
+  <button type="button" class="tab" role="tab" id="tab-suspects" aria-controls="suspects" aria-selected="false" tabindex="-1" onclick="showTab('suspects')">Suspects</button>
+  <button type="button" class="tab" role="tab" id="tab-board" aria-controls="board" aria-selected="false" tabindex="-1" onclick="showTab('board')">Board</button>
+  <button type="button" class="tab" role="tab" id="tab-hints" aria-controls="hints" aria-selected="false" tabindex="-1" onclick="showTab('hints')">Hints</button>
+  <button type="button" class="tab" role="tab" id="tab-accuse" aria-controls="accuse" aria-selected="false" tabindex="-1" onclick="showTab('accuse')">Accusation</button>
  </div>
 
- <div id="evidence" class="tabcontent">
+ <div id="evidence" class="tabcontent" role="tabpanel" aria-labelledby="tab-evidence" tabindex="0">
   <h2>Evidence files</h2>
   <p>Inspect each file carefully. Collect useful evidence for your board.</p>
   <div id="evidenceList"></div>
  </div>
 
- <div id="suspects" class="tabcontent hidden">
+ <div id="suspects" class="tabcontent hidden" role="tabpanel" aria-labelledby="tab-suspects" tabindex="0">
   <h2>Suspect files</h2>
   <p>Review each suspect. You can eliminate people as your investigation develops.</p>
   <div id="suspectList"></div>
  </div>
 
- <div id="board" class="tabcontent hidden">
+ <div id="board" class="tabcontent hidden" role="tabpanel" aria-labelledby="tab-board" tabindex="0">
   <h2>Investigation board</h2>
   <p>Select two collected clues and connect them to record a deduction.</p>
   <div id="boardList"></div>
@@ -190,7 +190,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div id="connectionsList"></div>
  </div>
 
- <div id="hints" class="tabcontent hidden">
+ <div id="hints" class="tabcontent hidden" role="tabpanel" aria-labelledby="tab-hints" tabindex="0">
   <h2>Request a hint</h2>
   <p>Hints can help you when you're stuck, but using them will affect your Hint Independence score.</p>
   <div id="hintStatus" class="notice">No hints used.</div>
@@ -212,7 +212,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div id="hintReveal" aria-live="polite"></div>
  </div>
 
- <div id="accuse" class="tabcontent hidden">
+ <div id="accuse" class="tabcontent hidden" role="tabpanel" aria-labelledby="tab-accuse" tabindex="0">
   <h2>Submit your accusation</h2>
   <p>Choose the suspect you believe is responsible and the evidence supporting your conclusion.</p>
   <label for="accused">Who is your suspect?</label>
@@ -284,7 +284,7 @@ function startCase(level){
  document.getElementById("officialResult").textContent="";
  document.getElementById("accusationNotice").textContent=rankedMode?"Review your accusation before submitting. Your first score is final for the leaderboard.":"This preview does not submit or score a real attempt.";
  renderAll();
- showTab("evidence",document.querySelector(".tab"));
+ showTab("evidence");
  window.scrollTo(0,0);
 }
 
@@ -294,12 +294,34 @@ function goHome(){
  window.scrollTo(0,0);
 }
 
-function showTab(name,button){
- document.querySelectorAll(".tabcontent").forEach(el=>el.classList.add("hidden"));
- document.getElementById(name).classList.remove("hidden");
- document.querySelectorAll(".tab").forEach(el=>el.classList.remove("active"));
- if(button)button.classList.add("active");
+function showTab(name){
+ const active=document.getElementById("tab-"+name);
+ if(!active) return;
+ document.querySelectorAll(".tab").forEach(button=>{
+   const selected=button===active;
+   button.classList.toggle("active",selected);
+   button.setAttribute("aria-selected",String(selected));
+   button.tabIndex=selected?0:-1;
+   document.getElementById(button.getAttribute("aria-controls")).classList.toggle("hidden",!selected);
+ });
 }
+
+document.querySelector(".tabs").addEventListener("keydown",event=>{
+ const buttons=[...event.currentTarget.querySelectorAll(".tab")];
+ const index=buttons.indexOf(event.target);
+ if(index<0) return;
+ let target;
+ switch(event.key){
+   case "ArrowRight": target=(index+1)%buttons.length;break;
+   case "ArrowLeft": target=(index-1+buttons.length)%buttons.length;break;
+   case "Home": target=0;break;
+   case "End": target=buttons.length-1;break;
+   default: return;
+ }
+ event.preventDefault();
+ buttons.forEach((button,i)=>{button.tabIndex=i===target?0:-1;});
+ buttons[target].focus();
+});
 
 function renderAll(){
  renderEvidence();renderSuspects();renderBoard();renderAccusation();
@@ -492,13 +514,15 @@ if (SUPABASE_KEY !== "unconfigured") {
 <script>
 (function () {
   const panel = document.createElement("div");
-  panel.style.cssText = "max-width:420px;margin:20px auto;padding:20px;background:#111d30;border:1px solid #d8b66b;border-radius:12px;color:white;font-family:Arial";
+  panel.style.cssText = "width:calc(100% - 34px);max-width:420px;margin:20px auto;padding:20px;background:#111d30;border:1px solid #d8b66b;border-radius:12px;color:white;font-family:Arial";
 
   panel.innerHTML = `
     <h2 style="color:#d8b66b">Player Account</h2>
     <p id="account-status" role="status">Create an account or log in.</p>
-    <input id="account-email" type="email" placeholder="Email address" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
-    <input id="account-password" type="password" placeholder="Password (6 characters minimum)" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+    <label for="account-email">Email address</label>
+    <input id="account-email" type="email" autocomplete="email" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+    <label for="account-password">Password</label>
+    <input id="account-password" type="password" autocomplete="current-password" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
     <button id="account-signup" class="primary">Create account</button>
     <button id="account-login" class="secondary">Log in</button>
     <button id="account-reset" class="secondary" type="button">Forgot password?</button>
@@ -534,6 +558,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     reset.hidden=!!user;
     email.style.display = user ? "none" : "block";
     password.style.display = user ? "none" : "block";
+    panel.querySelectorAll('label[for="account-email"],label[for="account-password"]').forEach(label=>{label.hidden=!!user;});
     document.getElementById("account-signup").style.display = user ? "none" : "inline-block";
     document.getElementById("account-login").style.display = user ? "none" : "inline-block";
     document.getElementById("account-logout").style.display = user ? "inline-block" : "none";
@@ -924,16 +949,15 @@ if (SUPABASE_KEY !== "unconfigured") {
     renderAll();
     renderHints();
     tab=tabs.has(p.currentTab)?p.currentTab:"evidence";
-    const tabButton=[...game.querySelectorAll(".tab")].find(button=>button.getAttribute("onclick")?.includes("showTab('"+tab+"'"));
-    originalShowTab(tab,tabButton);
+    originalShowTab(tab);
     document.getElementById("accused").value=suspectIds.has(p.accused)&&!eliminated.includes(p.accused) ? p.accused : "";
     document.getElementById("supportingEvidence").value=collected.includes(p.supportingEvidence) ? p.supportingEvidence : "";
   }
 
   const originalShowTab=showTab;
-  showTab=function(name,button){
+  showTab=function(name){
     if(!tabs.has(name)) return;
-    originalShowTab(name,button);
+    originalShowTab(name);
     tab=name;
     queue();
   };
