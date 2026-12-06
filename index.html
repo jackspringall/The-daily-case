@@ -97,6 +97,14 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   </button>
  </div>
 
+ <section class="panel" id="billingTestPanel" hidden>
+  <div class="eyebrow">Test mode</div>
+  <h2>Master Detective test subscription</h2>
+  <p id="billingTestStatus" role="status">Checking test access…</p>
+  <button id="billingTestCheckout" class="primary" type="button" disabled>Open test checkout</button>
+  <button id="billingTestPortal" class="secondary" type="button" disabled>Cancel test subscription</button>
+  <button id="billingTestRefresh" class="secondary" type="button" disabled>Check test access</button>
+ </section>
  <section class="panel" id="rankedCases" hidden>
   <div class="eyebrow">Ranked cases</div>
   <h2>Today’s investigations</h2>
@@ -470,6 +478,7 @@ function previewAccusation(){
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const DAILY_CASE_TEST_ORIGIN = null;
 const SUPABASE_URL = "https://axyxaplbftvryuemkdkm.supabase.co";
 const SUPABASE_KEY = "sb_publishable_tkPNGIslZmfxXDivFBr3NQ_asMwOINX";
 
@@ -753,7 +762,7 @@ window.db = window.supabase?.createClient(
       }
       for(const row of cases){
         const button=document.createElement("button");
-        button.type="button";button.className="level";
+        button.type="button";button.className="level";button.dataset.difficulty=row.difficulty;
         button.textContent=({rookie:"Rookie",investigator:"Investigator",master:"Master Detective"}[row.difficulty])+": "+row.title;
         if(row.resuming)button.textContent+=" ("+row.case_date+")";
         button.onclick=()=>void startCase(row.difficulty,row);
@@ -1102,6 +1111,7 @@ window.db = window.supabase?.createClient(
     if(document.visibilityState==="hidden") void flush();
     else void loadCatalogue();
   });
+  window.addEventListener("dailycase:refresh-cases",()=>void loadCatalogue());
   void loadCatalogue();
   setInterval(()=>{if(document.visibilityState==="visible")void loadCatalogue();},60000);
   void refreshProfile();
@@ -1127,5 +1137,6 @@ window.db = window.supabase?.createClient(
 })();
 </script>
 
+<script src="./billing-preview.js" defer></script>
 </body>
 </html>

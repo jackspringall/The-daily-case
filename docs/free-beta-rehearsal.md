@@ -7,3 +7,11 @@ This is a rehearsal, not approval to publish. Billing remains off and Master cas
 3. Run verify-free-beta.sql. Every row should pass. Run the local browser regression. In hosted staging, allowlist only the exact application reset redirect and verify delivery with the configured mail provider. Separately verify that an account can sign up, confirm its email and restore its case in a second browser, and that another account cannot see it. Keep the same case open in both browsers and verify an older save cannot overwrite newer progress without the player choosing to replace it.
 4. Generate the schedule privately with scripts/queue-cases.py from the approved dates and private case pack. Seed staging first. Check both free levels, London midnight rollover, no early release, first-score lock, daily/weekly/all-time standings and alias opt-out. Keep the calendar and answers private until scheduled.
 5. If hosted checks fail, do not publish. If a production candidate needs to be rolled back, restore the previous frontend and pause new case releases. Do not drop columns, re-grant legacy access or overwrite player data. Rehearse database recovery separately.
+
+## Separate preview artifacts
+
+Build free frontend assets into a new folder with:
+
+    node scripts/build-free-preview.mjs ./free-preview https://STAGING-PROJECT.supabase.co sb_publishable_STAGING_KEY
+
+The output contains only index.html and Cloudflare Pages security headers. Review and deploy that directory, not the source checkout. Use an approved test backend until hosted smoke checks are complete. The Stripe preview has its own build command in billing-test.md; do not copy payment-preview assets to the free deployment. Private solution files, fixtures, scripts, SQL and account configuration are never frontend artifacts.
