@@ -8,6 +8,8 @@ if(!output||!backend||!key)throw new Error("Usage: node scripts/build-free-previ
 const api=new URL(backend);
 if(api.protocol!=="https:"||api.origin!==backend||!api.hostname.endsWith(".supabase.co")||
    !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))throw new Error("Pass the intended Supabase HTTPS origin and a public publishable key");
+if(api.hostname.toLowerCase().replace(/\.$/,"")==="axyxaplbftvryuemkdkm.supabase.co")
+  throw new Error("The free preview requires a separate Supabase project, not production");
 let page=fs.readFileSync(path.join(root,"index.html"),"utf8");
 function replace(pattern,replacement){
   if([...page.matchAll(pattern)].length!==1)throw new Error("Unexpected source layout");

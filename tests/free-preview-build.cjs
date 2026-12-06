@@ -10,7 +10,13 @@ try{
  const run=(url,key)=>spawnSync(process.execPath,[path.join(root,"scripts/build-free-preview.mjs"),target,url,key],{encoding:"utf8"});
  assert.notEqual(run("http://fixture.supabase.co","sb_publishable_fixture").status,0);
  assert.notEqual(run("https://fixture.supabase.co","sb_secret_rejected").status,0);
+ for (const origin of ["https://axyxaplbftvryuemkdkm.supabase.co","https://AXYXAPLBFTVRYUEMKDKM.supabase.co","https://axyxaplbftvryuemkdkm.supabase.co."]) {
+   assert.notEqual(run(origin,"sb_publishable_fixture").status,0);
+ }
  assert.equal(fs.existsSync(target),false);
+ const source=fs.readFileSync(path.join(root,"index.html"),"utf8");
+ assert.match(source,/const SUPABASE_KEY = "unconfigured";/);
+ assert.doesNotMatch(source,/axyxaplbftvryuemkdkm/);
  const out=run("https://fixture.supabase.co","sb_publishable_fixture");
  assert.equal(out.status,0,out.stderr);
  assert.deepEqual(fs.readdirSync(target).sort(),["_headers","index.html"]);

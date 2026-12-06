@@ -479,13 +479,13 @@ function previewAccusation(){
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const DAILY_CASE_TEST_ORIGIN = null;
-const SUPABASE_URL = "https://axyxaplbftvryuemkdkm.supabase.co";
-const SUPABASE_KEY = "sb_publishable_tkPNGIslZmfxXDivFBr3NQ_asMwOINX";
+// This integration checkout is for staging. Build with an explicit test backend.
+const SUPABASE_URL = "https://unconfigured.invalid";
+const SUPABASE_KEY = "unconfigured";
 
-window.db = window.supabase?.createClient(
-  SUPABASE_URL,
-  SUPABASE_KEY
-);
+if (SUPABASE_KEY !== "unconfigured") {
+  window.db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY);
+}
 
 
   </script>
