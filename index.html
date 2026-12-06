@@ -487,11 +487,17 @@ window.db = window.supabase?.createClient(
 
   panel.innerHTML = `
     <h2 style="color:#d8b66b">Player Account</h2>
-    <p id="account-status">Create an account or log in.</p>
+    <p id="account-status" role="status">Create an account or log in.</p>
     <input id="account-email" type="email" placeholder="Email address" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
     <input id="account-password" type="password" placeholder="Password (6 characters minimum)" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
     <button id="account-signup" class="primary">Create account</button>
     <button id="account-login" class="secondary">Log in</button>
+    <button id="account-reset" class="secondary" type="button">Forgot password?</button>
+    <form id="account-recovery" hidden>
+      <label for="account-new-password">Choose a new password (at least 8 characters)</label>
+      <input id="account-new-password" type="password" autocomplete="new-password" minlength="8" required>
+      <button type="submit" class="primary">Save new password</button>
+    </form>
     <button id="account-logout" class="secondary" style="display:none">Log out</button>
   `;
 
@@ -500,6 +506,10 @@ window.db = window.supabase?.createClient(
   const status = document.getElementById("account-status");
   const email = document.getElementById("account-email");
   const password = document.getElementById("account-password");
+  const reset=document.getElementById("account-reset");
+  const recovery=document.getElementById("account-recovery");
+  const newPassword=document.getElementById("account-new-password");
+  let recoveryOwner=null, changing=false;
 
   if (!window.db) {
     status.textContent = "Accounts are unavailable right now. You can still play the demo.";
@@ -508,7 +518,11 @@ window.db = window.supabase?.createClient(
   }
 
   function showUser(user) {
-    status.textContent = user ? "Logged in as " + user.email : "Create an account or log in.";
+    const recovering=!!user&&user.id===recoveryOwner;
+    recovery.hidden=!recovering;
+    status.textContent=recovering?"Choose a new password for your account.":
+      user?"Logged in as "+user.email:"Create an account or log in.";
+    reset.hidden=!!user;
     email.style.display = user ? "none" : "block";
     password.style.display = user ? "none" : "block";
     document.getElementById("account-signup").style.display = user ? "none" : "inline-block";
@@ -547,6 +561,61 @@ window.db = window.supabase?.createClient(
     else showUser(null);
   };
 
+  reset.onclick=async()=>{
+    if(!email.value.trim()||!email.checkValidity()){
+      status.textContent="Enter your email address to request a reset link.";
+      email.focus();return;
+    }
+    reset.disabled=true;
+    const message="If that email has an account, a reset link will arrive shortly.";
+    try{
+      await window.db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:location.origin+"/"});
+      status.textContent=message;
+    }catch{
+      status.textContent=message;
+    }finally{
+      reset.disabled=false;
+    }
+  };
+
+  recovery.onsubmit=async event=>{
+    event.preventDefault();
+    if(changing||!recoveryOwner||newPassword.value.length<8)return;
+    changing=true;
+    const button=recovery.querySelector("button");
+    button.disabled=true;
+    try{
+      const expected=recoveryOwner;
+      const {data,error}=await window.db.auth.getUser();
+      if(error||!expected||recoveryOwner!==expected||data?.user?.id!==expected) throw new Error("Expired recovery");
+      const {error:updateError}=await window.db.auth.updateUser({password:newPassword.value});
+      if(updateError){status.textContent="Couldn’t save that password. Try a different password or request another link.";return;}
+      newPassword.value="";password.value="";recoveryOwner=null;
+      const {error:logoutError}=await window.db.auth.signOut({scope:"global"});
+      if(logoutError){
+        recovery.hidden=true;
+        status.textContent="Password changed. Log out here and sign in again with your new password.";
+        return;
+      }
+      showUser(null);
+      status.textContent="Password changed. Log in with your new password.";
+    }catch{
+      status.textContent="The reset session couldn’t be verified. Request a fresh link and try again.";
+    }finally{
+      changing=false;button.disabled=false;
+    }
+  };
+
+  window.db.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY"&&session?.user){
+      recoveryOwner=session.user.id;
+      showUser(session.user);
+      newPassword.focus();
+    }else if(recoveryOwner&&session?.user?.id!==recoveryOwner){
+      recoveryOwner=null;newPassword.value="";
+      showUser(session?.user??null);
+    }
+  });
   window.db.auth.getSession().then(({data,error}) => {
     if (error) status.textContent = error.message;
     else showUser(data.session?.user || null);

@@ -60,7 +60,7 @@ try {
   GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_EXP:"3600",GOTRUE_JWT_DEFAULT_GROUP_NAME:"authenticated",GOTRUE_JWT_AUD:"authenticated",
   GOTRUE_EXTERNAL_EMAIL_ENABLED:"true",GOTRUE_DISABLE_SIGNUP:"false",GOTRUE_MAILER_AUTOCONFIRM:"false",
   GOTRUE_SMTP_HOST:"127.0.0.1",GOTRUE_SMTP_PORT:String(port.smtp),GOTRUE_SMTP_ADMIN_EMAIL:"dailycase@example.test",
-  GOTRUE_SMTP_SENDER_NAME:"Local Daily Case",GOTRUE_SMTP_MAX_FREQUENCY:"0s",GOTRUE_MAILER_URLPATHS_CONFIRMATION:"/auth/v1/verify",
+  GOTRUE_SMTP_SENDER_NAME:"Local Daily Case",GOTRUE_SMTP_MAX_FREQUENCY:"0s",GOTRUE_MAILER_URLPATHS_CONFIRMATION:"/auth/v1/verify",GOTRUE_MAILER_URLPATHS_RECOVERY:"/auth/v1/verify",
  };
  execFileSync(process.env.AUTH_BINARY,["migrate"],{env:{...process.env,...env,GOTRUE_DB_MIGRATIONS_PATH:process.env.AUTH_MIGRATIONS},stdio:"pipe"});
  start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
@@ -109,12 +109,15 @@ try {
  const newPage=async()=>{const ctx=await browser.newContext({viewport:{width:390,height:844}});const page=await ctx.newPage();await page.goto(local(port.web));return page;};
  const enter=async(page,email)=>{await page.fill("#account-email",email);await page.fill("#account-password",password);};
  const checkText=async(page,sel,txt)=>page.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[sel,txt]);
- const confirm=async(email)=>{
+ const mailLink=async(email)=>{
    const body=await wait(()=>inbox.get(email));
    const text=body.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/&amp;/g,"&");
    const match=text.match(/http:\/\/127\.0\.0\.1:\d+\/auth\/v1\/verify\?[^\s"<>]+/);
    if(!match)throw new Error("No local confirmation link");
-   const response=await fetch(match[0],{redirect:"manual"});
+   return match[0];
+ };
+ const confirm=async email=>{
+   const response=await fetch(await mailLink(email),{redirect:"manual"});
    assert.equal(response.status,303);
  };
  const email="player-one@example.test";
@@ -184,7 +187,41 @@ try {
  assert.deepEqual(closedWrites,{insert:true,unknown:true,big:true,demo:true,priv:true});
  await b.click("#account-logout");await checkText(b,"#account-status","Create an account");
  assert.equal(await b.locator("#game").isVisible(),false);
- console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, version-conflict resolution, blocked arbitrary writes and compatible demo saves and logout.");
+ // Request recovery through the browser. The only mail destination is test SMTP.
+ const requester=await newPage();
+ const generic="If that email has an account";
+ const unknown="not-registered@example.test";
+ await requester.fill("#account-email",unknown);
+ await requester.click("#account-reset");
+ await checkText(requester,"#account-status",generic);
+ assert.equal(inbox.has(unknown),false);
+ inbox.delete(email);
+ await requester.fill("#account-email",email);
+ await requester.click("#account-reset");
+ await checkText(requester,"#account-status",generic);
+ const resetLink=await mailLink(email);
+ const recovered=await newPage();
+ await recovered.goto(resetLink);
+ await recovered.locator("#account-recovery").waitFor({state:"visible"});
+ await checkText(recovered,"#account-status","Choose a new password");
+ assert.equal(new URL(recovered.url()).hash,"");
+ const newPassword="Test-Recovered-Password-32!";
+ await recovered.fill("#account-new-password",newPassword);
+ await recovered.getByRole("button",{name:"Save new password"}).click();
+ await checkText(recovered,"#account-status","Password changed");
+ assert.equal(await recovered.locator("#account-recovery").isVisible(),false);
+ await enter(recovered,email);
+ await recovered.click("#account-login");
+ await checkText(recovered,"#account-status","Invalid login credentials");
+ await recovered.fill("#account-password",newPassword);
+ await recovered.click("#account-login");
+ await checkText(recovered,"#account-status","Logged in as");
+ await startCase(recovered);await checkText(recovered,"#game [role=status]","Saved investigation restored");
+ assert.equal(await recovered.locator("#accused").inputValue(),"suspect-one");
+ const reused=await newPage();
+ await reused.goto(resetLink);
+ assert.equal(await reused.locator("#account-recovery").isVisible(),false);
+ console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, version-conflict resolution, blocked arbitrary writes and compatible demo saves, logout, and password recovery preserving the saved case.");
 }finally{
  if(sql)await sql.end();
  if(browser)await browser.close();
