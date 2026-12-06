@@ -27,3 +27,9 @@ node scripts/configure-test-preview.mjs index.html ./sandbox-preview https://YOU
 ```
 
 Use the exact staging origin configured on the Edge Function, not the production domain or Supabase project. Use only the public test project key. Serve only the output directory on this separate origin. After Stripe returns, the app checks the signed-in player's own entitlement and does not unlock gameplay based on the return URL. Test with `node tests/billing-preview.cjs` and Chromium with Playwright. Never promote the generated test directory to production. No developer or card secrets belong in the output.
+
+## Test subscription cancellation
+
+Apply `portal.sql` after checkout. Enable only a Stripe **test** portal configuration and set its ID as `STRIPE_TEST_PORTAL_CONFIGURATION`. Configure cancellation at the end of the billing period; disable plan, customer details and payment method updates on this minimalist configuration. The server verifies those settings, finds the test subscription via the most recent bound Checkout for the signed-in user, and sends the player to the [targeted cancellation flow](https://docs.stripe.com/customer-management/portal-deep-links). A return to the game is not a cancellation confirmation; access changes only through Stripe subscription events or the recorded term expiry.
+
+Run `node tests/stripe-portal.mjs` and the mobile preview test. These use controlled Stripe responses; hosted sandbox cancellation and failed-renewal scenarios still require Stripe's real test mode.

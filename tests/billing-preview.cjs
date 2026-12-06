@@ -46,7 +46,7 @@ const {spawnSync}=require("node:child_process");
       return {data:[]};
    });
    await page.exposeFunction("testCheckout",(name,opts)=>{
-     assert.equal(name,"stripe-test-checkout");
+     assert.ok(["stripe-test-checkout","stripe-test-portal"].includes(name));
      assert.equal(opts.headers.Authorization,"Bearer test-player-token");
      assert.deepEqual(opts.body,{});
      calls++;
@@ -54,6 +54,7 @@ const {spawnSync}=require("node:child_process");
    });
    await page.route("**/supabase-js@2",r=>r.fulfill({contentType:"application/javascript",body:sdk}));
    await page.route("**/billing-preview.js",r=>r.fulfill({contentType:"application/javascript",body:ui}));
+   await page.route("https://billing.stripe.com/**",r=>r.fulfill({contentType:"text/html",body:"Fake portal response"}));
    await page.route("https://checkout.stripe.com/**",r=>r.fulfill({contentType:"text/html",body:"Fake checkout response"}));
    await page.route(which+"/**",r=>r.fulfill({contentType:"text/html",body:html}));
    // Register script after app route, so the script wins on matching URL.
@@ -83,6 +84,12 @@ const {spawnSync}=require("node:child_process");
  await returned.page.getByRole("button",{name:/Master Detective: Fixture/}).waitFor();
  assert.match(await returned.page.locator("#billingTestStatus").textContent(),/Test access is active/);
  assert.equal(new URL(returned.page.url()).searchParams.has("billing"),false);
+ destination="https://checkout.stripe.com/c/pay/cs_test_Fixture";
+ await returned.page.locator("#billingTestPortal").click();
+ await returned.page.waitForFunction(()=>document.querySelector("#billingTestStatus").textContent.includes("Couldn’t open test cancellation"));
+ destination="https://billing.stripe.com/p/session?secret=fixture";
+ await returned.page.locator("#billingTestPortal").click();
+ await returned.page.waitForURL("https://billing.stripe.com/**");
  assert.deepEqual([...prod.errors,...guest.errors,...p.errors,...returned.errors],[]);
  console.log("PASS mobile billing preview stays hidden in production, rejects bad config and wrong checkout domains, and unlocks only after confirmed backend access.");
  }finally{if(browser)await browser.close();fs.rmSync(state,{recursive:true,force:true});}

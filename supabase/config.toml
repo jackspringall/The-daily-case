@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.stripe-test-checkout]
 verify_jwt = false
+
+[functions.stripe-test-portal]
+verify_jwt = false
