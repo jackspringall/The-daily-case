@@ -30,3 +30,11 @@ create table public.case_attempts(user_id uuid,case_id text,difficulty text,scor
  hints_used integer,attempt_details jsonb,unique(user_id,case_id));
 create function public.start_case_session(text) returns void language plpgsql as $$ begin end; $$;
 create table public.profiles(user_id uuid primary key,display_name text);
+
+-- Model the remaining legacy RPC shape, already inaccessible in production.
+create function public.submit_first_attempt(text,text,integer) returns json language sql as $$select '{}'::json$$;
+revoke execute on function public.submit_first_attempt(text,text,integer) from public,anon,authenticated;
+alter table public.case_attempts enable row level security;
+alter table public.case_sessions enable row level security;
+alter table public.case_solutions enable row level security;
+alter table public.profiles enable row level security;

@@ -66,7 +66,9 @@ try {
  start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
  await wait(async()=> (await fetch(local(port.auth)+"/health")).ok);
  await sql.query(read(path.join(fixtures,"progress.sql")));
- for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
+ for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql","release-hardening.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
+ const gate=(await sql.query(read(path.join(root,"supabase/staging/verify-free-beta.sql")))).rows;
+ assert.deepEqual(gate.filter(row=>!row.passed),[]);
  const source={
    id:"auth-fixture",title:"Synthetic browser test",briefing:"This is a test fixture.",
    suspects:[{id:"suspect-one",name:"Test One",description:"Fixture",role:"Staff"},{id:"suspect-two",name:"Test Two",description:"Fixture",role:"Staff"}],
@@ -149,9 +151,18 @@ try {
  assert.equal(await c.locator("#accused").inputValue(),"");
  const rows= await c.evaluate(async()=>window.db.from("case_progress").select("case_id"));
  assert.deepEqual(rows.data,[]);
+ const closedWrites=await c.evaluate(async()=>{
+   const insert=await window.db.from("case_progress").insert({case_id:"unauthorized-slot",progress:{}});
+   const unknown=await window.db.rpc("save_case_progress",{p_case_id:"unauthorized-slot",p_progress:{}});
+   const big=await window.db.rpc("save_case_progress",{p_case_id:"demo-museum-ledger-rookie",p_progress:{note:"x".repeat(16385)}});
+   const demo=await window.db.rpc("save_case_progress",{p_case_id:"demo-museum-ledger-rookie",p_progress:{inspected:[]}});
+   const priv=await window.db.from("case_solutions").select("case_id");
+   return {insert:!!insert.error,unknown:!!unknown.error,big:!!big.error,demo:!demo.error,priv:!!priv.error};
+ });
+ assert.deepEqual(closedWrites,{insert:true,unknown:true,big:true,demo:true,priv:true});
  await b.click("#account-logout");await checkText(b,"#account-status","Create an account");
  assert.equal(await b.locator("#game").isVisible(),false);
- console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation and logout.");
+ console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, blocked arbitrary writes/solutions, compatible demo saves and logout.");
 }finally{
  if(sql)await sql.end();
  if(browser)await browser.close();
