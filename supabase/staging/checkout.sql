@@ -41,4 +41,11 @@ end
 $$;
 revoke all on function public.daily_case_checkout_reserve(uuid,uuid),public.daily_case_checkout_bind(uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.daily_case_checkout_reserve(uuid,uuid),public.daily_case_checkout_bind(uuid,uuid,text) to service_role;
+-- Return only the current signed-in player's access, never billing data.
+create function public.daily_case_test_master_active()
+returns boolean language sql stable security invoker set search_path='' as $$
+ select daily_case_internal.can_play_difficulty('master')
+$$;
+revoke all on function public.daily_case_test_master_active() from public,anon,authenticated;
+grant execute on function public.daily_case_test_master_active() to authenticated;
 commit;

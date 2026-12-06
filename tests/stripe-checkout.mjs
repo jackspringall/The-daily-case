@@ -81,6 +81,16 @@ try{
   assert.equal(keyed.size,3);
   await db.query("insert into daily_case_internal.master_entitlements values($1,'active',now()+interval '1 day')",[player]);
   assert.match((await (await call()).json()).error,/already active/);
+  await db.exec("set role anon");
+  await assert.rejects(db.query("select daily_case_test_master_active()"),/permission denied/);
+  await db.exec("reset role;set role authenticated");
+  const status=async id=>{
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
+    return (await db.query("select daily_case_test_master_active() as active")).rows[0].active;
+  };
+  assert.equal(await status(player),true);
+  assert.equal(await status(second),false);
+  await db.exec("reset role");
   const other=await reserve(second);
   await db.query("update daily_case_internal.checkout_intents set created_at=now()-interval '24 hours' where id=$1",[other.id]);
   assert.equal((await call({token:"Bearer second-fixture-user"})).status,409);

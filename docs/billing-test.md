@@ -17,3 +17,13 @@ Local regression: install `stripe@18.5.0` and `@electric-sql/pglite` in a dispos
 Apply `checkout.sql` after `billing.sql`. Set `DAILY_CASE_STAGING_ORIGIN` to the exact HTTPS origin of a dedicated preview with staging Auth. Never point it at the live app. The checkout endpoint validates the caller's token with Supabase Auth and requires a confirmed email; it does not take the price, payer ID, or redirect URL from the browser. Call it by POST with the player's bearer token and follow the returned URL. No checkout button is live.
 
 Run `node tests/stripe-checkout.mjs` with the local test dependencies above. The test uses real isolated Postgres intent storage and a simulated Stripe API. It does not confirm Stripe's remote behavior. Before deploying, verify delivery through a real Stripe sandbox, including a completed and a declined session. A stranded checkout with no Stripe Session ID stays blocked after 23 hours; review the Stripe request and Session history before manually releasing the reservation. Test subscription self-service separately before release.
+
+## Generate a separate browser preview
+
+The regular `index.html` has billing controls disabled. To generate a disposable test directory, run:
+
+```
+node scripts/configure-test-preview.mjs index.html ./sandbox-preview https://YOUR-TEST-ORIGIN https://YOUR-TEST-PROJECT.supabase.co sb_publishable_YOUR_TEST_KEY
+```
+
+Use the exact staging origin configured on the Edge Function, not the production domain or Supabase project. Use only the public test project key. Serve only the output directory on this separate origin. After Stripe returns, the app checks the signed-in player's own entitlement and does not unlock gameplay based on the return URL. Test with `node tests/billing-preview.cjs` and Chromium with Playwright. Never promote the generated test directory to production. No developer or card secrets belong in the output.
