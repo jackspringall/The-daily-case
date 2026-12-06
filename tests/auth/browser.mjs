@@ -221,6 +221,59 @@ try {
  const reused=await newPage();
  await reused.goto(resetLink);
  assert.equal(await reused.locator("#account-recovery").isVisible(),false);
+ // Optional logical backup drill. Source and restore target are synthetic local databases.
+ if(process.env.PG_CLIENT_DIR){
+  const clientDir=path.resolve(process.env.PG_CLIENT_DIR);
+  const pgTool=(name,args)=>execFileSync(path.join(clientDir,name),args,{env:{...process.env,PGPASSWORD:"local_test_only"},stdio:"pipe",timeout:30000});
+  await recovered.getByRole("button",{name:"Review accusation"}).click();
+  await recovered.getByRole("button",{name:"Submit final accusation"}).click();
+  await checkText(recovered,"#game p[role=status]","Ranked attempt closed");
+  const stateRows=async db=>(await db.query(`
+    select 'saves' part,coalesce(jsonb_agg(to_jsonb(p) order by p.user_id,p.case_id),'[]') payload from public.case_progress p
+    union all select 'scores',coalesce(jsonb_agg(to_jsonb(a) order by a.user_id,a.case_id),'[]') from public.case_attempts a
+    union all select 'players',coalesce(jsonb_agg(jsonb_build_object('id',id,'confirmed',email_confirmed_at is not null) order by id),'[]') from auth.users
+    order by part`)).rows;
+  const original=await stateRows(sql);
+  assert.ok(original.find(row=>row.part==="saves").payload.length>=1);
+  assert.equal(original.find(row=>row.part==="scores").payload.length,1);
+  assert.equal(original.find(row=>row.part==="players").payload.length,2);
+  const archive=path.join(state,"synthetic-backup.dump");
+  const common=["--host=127.0.0.1","--port="+port.pg,"--username=postgres","--no-password"];
+  try{
+   pgTool("pg_dump",[...common,"--format=custom","--file="+archive,"--dbname=postgres"]);
+   fs.chmodSync(archive,0o600);
+   await sql.query("create database restored_case_test template template0");
+   pgTool("pg_restore",[...common,"--exit-on-error","--single-transaction","--dbname=restored_case_test",archive]);
+   const restored=new pg.Client({connectionString:pgUrl("postgres").replace(/\/postgres$/, "/restored_case_test")});
+   await restored.connect();
+   try{
+    assert.deepEqual(await stateRows(restored),original);
+    const checks=(await restored.query(read(path.join(root,"supabase/staging/verify-free-beta.sql")))).rows;
+    assert.ok(checks.length>=20);
+    assert.deepEqual(checks.filter(row=>!row.passed),[]);
+    const playerIds=(await restored.query("select id,email from auth.users")).rows;
+    const identify=async address=>{
+     const id=playerIds.find(player=>player.email===address).id;
+     await restored.query("select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claims',$2,true)",[id,JSON.stringify({sub:id,role:"authenticated"})]);
+    };
+    await restored.query("begin");
+    try{
+     await restored.query("set local role authenticated");
+     await identify(email);
+     const owned=(await restored.query("select progress,save_revision from public.case_progress where case_id=$1",[source.id])).rows;
+     assert.equal(owned.length,1);
+     assert.equal(owned[0].progress.accused,"suspect-one");
+     assert.ok(owned[0].save_revision>=1);
+     const replay=(await restored.query("select public.daily_case_play($1,'start') result",[source.id])).rows[0].result;
+     assert.equal(replay.locked,true);
+     assert.equal(replay.score,original.find(row=>row.part==="scores").payload[0].score);
+     await identify(other);
+     assert.equal((await restored.query("select 1 from public.case_progress where case_id=$1",[source.id])).rowCount,0);
+    }finally{await restored.query("rollback");}
+   }finally{await restored.end();}
+  }finally{fs.rmSync(archive,{force:true});}
+  console.log("PASS local PostgreSQL logical restore: saved progress and revisions, confirmed identities, first score and replay lock, release permissions and player isolation.");
+ }
  console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, version-conflict resolution, blocked arbitrary writes and compatible demo saves, logout, and password recovery preserving the saved case.");
 }finally{
  if(sql)await sql.end();
