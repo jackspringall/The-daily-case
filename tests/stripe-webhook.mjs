@@ -54,6 +54,9 @@ try {
  };
  assert.equal(validTestConfig("sk_live_never",secret,price),false);
  assert.equal(validTestConfig("sk_test_fixture",secret,price),true);
+ assert.equal(validTestConfig("rkcs_test_fixture",secret,price),true);
+ assert.equal(validTestConfig("rkcs_live_fixture",secret,price),false);
+ assert.equal(validTestConfig("pk_test_fixture",secret,price),false);
  assert.equal(await post(event("Bad"),{bad:true}),400);
  assert.equal(await post(event("Old"),{old:true}),400);
  assert.equal(await post({...event("Live"),livemode:true}),400);

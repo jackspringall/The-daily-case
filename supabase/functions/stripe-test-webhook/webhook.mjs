@@ -10,7 +10,7 @@ const uuid = value => typeof value==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){
 export const API_VERSION = "2025-08-27.basil";
 export const BILLING_SOURCE = "the_daily_case_master_test_v1";
 export function validTestConfig(key, signingSecret, priceId){
-  return typeof key==="string" && /^(sk|rk)_test_/.test(key) && typeof signingSecret==="string"
+  return typeof key==="string" && /^(sk|rk|rkcs)_test_/.test(key) && typeof signingSecret==="string"
     && signingSecret.startsWith("whsec_") && stripeId(priceId,"price");
 }
 
