@@ -60,7 +60,7 @@ try {
   GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_EXP:"3600",GOTRUE_JWT_DEFAULT_GROUP_NAME:"authenticated",GOTRUE_JWT_AUD:"authenticated",
   GOTRUE_EXTERNAL_EMAIL_ENABLED:"true",GOTRUE_DISABLE_SIGNUP:"false",GOTRUE_MAILER_AUTOCONFIRM:"false",
   GOTRUE_SMTP_HOST:"127.0.0.1",GOTRUE_SMTP_PORT:String(port.smtp),GOTRUE_SMTP_ADMIN_EMAIL:"dailycase@example.test",
-  GOTRUE_SMTP_SENDER_NAME:"Local Daily Case",GOTRUE_SMTP_MAX_FREQUENCY:"0s",GOTRUE_MAILER_URLPATHS_CONFIRMATION:"/auth/v1/verify",GOTRUE_MAILER_URLPATHS_RECOVERY:"/auth/v1/verify",
+  GOTRUE_SMTP_SENDER_NAME:"Local Daily Case",GOTRUE_SMTP_MAX_FREQUENCY:"1s",GOTRUE_MAILER_URLPATHS_CONFIRMATION:"/auth/v1/verify",GOTRUE_MAILER_URLPATHS_RECOVERY:"/auth/v1/verify",
  };
  execFileSync(process.env.AUTH_BINARY,["migrate"],{env:{...process.env,...env,GOTRUE_DB_MIGRATIONS_PATH:process.env.AUTH_MIGRATIONS},stdio:"pipe"});
  start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
@@ -117,15 +117,26 @@ try {
    return match[0];
  };
  const confirm=async email=>{
-   const response=await fetch(await mailLink(email),{redirect:"manual"});
+   const link=await mailLink(email);
+   assert.equal(new URL(link).searchParams.get("redirect_to"),local(port.web)+"/");
+   const response=await fetch(link,{redirect:"manual"});
    assert.equal(response.status,303);
+   assert.equal(new URL(response.headers.get("location")).origin,local(port.web));
  };
  const email="player-one@example.test";
  const a=await newPage();await enter(a,email);await a.click("#account-signup");
- await checkText(a,"#account-status","Check your email");
+ await checkText(a,"#account-status","check your inbox");
  await a.click("#account-login");
  await checkText(a,"#account-status","Email not confirmed");
- await confirm(email);
+ await sleep(1100);
+ inbox.delete(email);
+ await a.getByRole("button",{name:"Resend confirmation"}).click();
+ await checkText(a,"#account-status","check your inbox");
+ assert.equal(new URL(await mailLink(email)).searchParams.get("redirect_to"),local(port.web)+"/");
+ const fromEmail=await newPage();
+ await fromEmail.goto(await mailLink(email));
+ await checkText(fromEmail,"#account-status","Logged in as");
+ assert.equal(new URL(fromEmail.url()).hash,"");
  await a.click("#account-login");
  await checkText(a,"#account-status","Logged in as");
  const startCase=page=>page.getByRole("button",{name:/Rookie: /}).click();
@@ -170,7 +181,7 @@ try {
  assert.equal(replaced.progress.accused,"suspect-one");
  const other="player-two@example.test";
  const c=await newPage();await enter(c,other);await c.click("#account-signup");
- await checkText(c,"#account-status","Check your email");await confirm(other);
+ await checkText(c,"#account-status","check your inbox");await confirm(other);
  await c.click("#account-login");await checkText(c,"#account-status","Logged in as");
  await startCase(c);await checkText(c,"#game [role=status]","Progress will save");
  assert.equal(await c.locator("#accused").inputValue(),"");

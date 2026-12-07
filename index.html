@@ -526,6 +526,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     <button id="account-signup" class="primary">Create account</button>
     <button id="account-login" class="secondary">Log in</button>
     <button id="account-reset" class="secondary" type="button">Forgot password?</button>
+    <button id="account-resend" class="secondary" type="button" hidden>Resend confirmation</button>
     <form id="account-recovery" hidden>
       <label for="account-new-password">Choose a new password (at least 8 characters)</label>
       <input id="account-new-password" type="password" autocomplete="new-password" minlength="8" required>
@@ -540,6 +541,10 @@ if (SUPABASE_KEY !== "unconfigured") {
   const email = document.getElementById("account-email");
   const password = document.getElementById("account-password");
   const reset=document.getElementById("account-reset");
+  const signup=document.getElementById("account-signup");
+  const resend=document.getElementById("account-resend");
+  const accountRedirect=location.origin+"/";
+  const confirmationStatus="If this address needs confirming, check your inbox for a confirmation link.";
   const recovery=document.getElementById("account-recovery");
   const newPassword=document.getElementById("account-new-password");
   let recoveryOwner=null, changing=false;
@@ -556,6 +561,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     status.textContent=recovering?"Choose a new password for your account.":
       user?"Logged in as "+user.email:"Create an account or log in.";
     reset.hidden=!!user;
+    if(user)resend.hidden=true;
     email.style.display = user ? "none" : "block";
     password.style.display = user ? "none" : "block";
     panel.querySelectorAll('label[for="account-email"],label[for="account-password"]').forEach(label=>{label.hidden=!!user;});
@@ -564,19 +570,42 @@ if (SUPABASE_KEY !== "unconfigured") {
     document.getElementById("account-logout").style.display = user ? "inline-block" : "none";
   }
 
-  document.getElementById("account-signup").onclick = async () => {
-    if (!email.value.trim() || password.value.length < 6) {
-      status.textContent = "Enter an email and a password of at least 6 characters.";
+  signup.onclick=async()=>{
+    const address=email.value.trim();
+    if(!address||!email.checkValidity()||password.value.length<6){
+      status.textContent="Enter an email and a password of at least 6 characters.";
       return;
     }
-    status.textContent = "Creating account...";
-    const {data,error} = await window.db.auth.signUp({
-      email: email.value.trim(),
-      password: password.value
-    });
-    if (error) status.textContent = error.message;
-    else if (data.session) showUser(data.user);
-    else status.textContent = "Account created. Check your email to confirm, then log in.";
+    signup.disabled=true;
+    status.textContent="Creating account…";
+    try{
+      const {data,error}=await window.db.auth.signUp({
+        email:address,password:password.value,options:{emailRedirectTo:accountRedirect}
+      });
+      if(error){
+        status.textContent=["over_email_send_rate_limit","over_request_rate_limit"].includes(error.code)?
+          "Too many requests. Wait a little before trying again.":
+          "Couldn’t create an account right now. Check your details and try again.";
+      }else if(data.session){showUser(data.user);}
+      else{status.textContent=confirmationStatus;resend.hidden=false;}
+    }catch{status.textContent="Couldn’t reach the account service. Please try again.";}
+    finally{signup.disabled=false;}
+  };
+
+  resend.onclick=async()=>{
+    const address=email.value.trim();
+    if(!address||!email.checkValidity()){
+      status.textContent="Enter the email address you used to sign up.";
+      email.focus();return;
+    }
+    resend.disabled=true;
+    try{
+      await window.db.auth.resend({type:"signup",email:address,options:{emailRedirectTo:accountRedirect}});
+    }catch{/* Keep the response the same for every address. */}
+    finally{
+      status.textContent=confirmationStatus;
+      resend.disabled=false;
+    }
   };
 
   document.getElementById("account-login").onclick = async () => {
@@ -603,7 +632,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     reset.disabled=true;
     const message="If that email has an account, a reset link will arrive shortly.";
     try{
-      await window.db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:location.origin+"/"});
+      await window.db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:accountRedirect});
       status.textContent=message;
     }catch{
       status.textContent=message;
