@@ -97,14 +97,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   </button>
  </div>
 
- <section class="panel" id="billingTestPanel" hidden>
-  <div class="eyebrow">Test mode</div>
-  <h2>Master Detective test subscription</h2>
-  <p id="billingTestStatus" role="status">Checking test access…</p>
-  <button id="billingTestCheckout" class="primary" type="button" disabled>Open test checkout</button>
-  <button id="billingTestPortal" class="secondary" type="button" disabled>Cancel test subscription</button>
-  <button id="billingTestRefresh" class="secondary" type="button" disabled>Check test access</button>
- </section>
+ 
  <section class="panel" id="rankedCases" hidden>
   <div class="eyebrow">Ranked cases</div>
   <h2>Today’s investigations</h2>
@@ -500,10 +493,9 @@ function previewAccusation(){
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const DAILY_CASE_TEST_ORIGIN = null;
 // This integration checkout is for staging. Build with an explicit test backend.
-const SUPABASE_URL = "https://unconfigured.invalid";
-const SUPABASE_KEY = "unconfigured";
+const SUPABASE_URL = "https://datqmldmjsrkybzowcpt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_LUCyu6C3bvmuCxe6lqlaHg_DaABCQWB";
 
 if (SUPABASE_KEY !== "unconfigured") {
   window.db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -1161,6 +1153,6 @@ if (SUPABASE_KEY !== "unconfigured") {
 })();
 </script>
 
-<script src="./billing-preview.js" defer></script>
+
 </body>
 </html>
