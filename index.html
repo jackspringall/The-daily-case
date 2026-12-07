@@ -92,7 +92,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <button class="level" onclick="startCase('master')">
    <div class="type">PREMIUM · EXTREME</div>
    <h3>Master Detective</h3>
-   <p>The toughest cases. Only the sharpest minds succeed.</p>
+   <p>The toughest daily cases, plus unlimited access to past investigations.</p>
    <div class="duration">10–20 MINUTES</div>
   </button>
  </div>
@@ -111,6 +111,14 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div id="rankedList" class="cards"></div>
   <p id="catalogueStatus" role="status"></p>
   <div id="resumableCases"></div>
+ </section>
+ <section class="panel" id="archivePanel" hidden>
+  <div class="eyebrow">Premium</div>
+  <h2>Case archive</h2>
+  <p>Play as many released cases as you like. Archive scores don’t count towards rankings.</p>
+  <div id="archiveList" class="cards"></div>
+  <p id="archiveStatus" role="status"></p>
+  <button id="archiveMore" type="button" class="secondary" hidden>Show older cases</button>
  </section>
  <section class="panel" id="rankingsPanel">
   <div class="eyebrow">Detective profile</div>
@@ -837,8 +845,43 @@ if (SUPABASE_KEY !== "unconfigured") {
     }
   }
 
+  let archiveToken=0,archivePage=0;
+  async function loadArchive(more=false){
+    const token=++archiveToken;
+    const panel=$("archivePanel"),list=$("archiveList"),next=$("archiveMore"),status=$("archiveStatus");
+    next.disabled=true;
+    try{
+      const {data:session}=await window.db.auth.getSession();
+      if(token!==archiveToken)return;
+      if(!session?.session?.user){panel.hidden=true;list.replaceChildren();return;}
+      const page=more?archivePage+1:0;
+      const {data,error}=await window.db.rpc("daily_case_archive",{p_page:page});
+      if(token!==archiveToken)return;
+      if(error||!Array.isArray(data)||(!data.length&&!more)){panel.hidden=true;list.replaceChildren();return;}
+      archivePage=page;
+      if(!more)list.replaceChildren();
+      for(const row of data){
+        if(typeof row?.id!=="string"||typeof row.title!=="string"||!difficulties.has(row.difficulty))continue;
+        const button=document.createElement("button");
+        button.className="level";
+        button.type="button";
+        button.textContent=({rookie:"Rookie",investigator:"Investigator",master:"Master Detective"}[row.difficulty])+": "+row.title+" ("+row.case_date+")";
+        button.onclick=()=>void startCase(row.difficulty,{...row,archive:true});
+        list.appendChild(button);
+      }
+      panel.hidden=false;
+      next.hidden=data.length<24;
+      status.textContent=more&&!data.length?"You’re at the oldest available cases.":"";
+    }catch{
+      if(token===archiveToken){panel.hidden=true;list.replaceChildren();}
+    }finally{if(token===archiveToken)next.disabled=false;}
+  }
+  $("archiveMore").addEventListener("click",()=>void loadArchive(true));
   function clearOlderCatalogue(){
     catalogueToken++;
+    archiveToken++;
+    $("archivePanel").hidden=true;
+    $("archiveList").replaceChildren();
     catalogueSignature=null;
     document.getElementById("resumableCases").replaceChildren();
     document.getElementById("rankedList").replaceChildren();
@@ -994,9 +1037,20 @@ if (SUPABASE_KEY !== "unconfigured") {
   const originalStartCase=startCase;
   let selection=0;
   startCase=async function(level,row=null){
-    if(!difficulties.has(level)||(row&&(!validCase(row)||level!==row.difficulty))) return;
+    if(!difficulties.has(level)||(row&&level!==row.difficulty)) return;
+    const archiveRequested=row?.archive===true;
+    if(row&&!archiveRequested&&!validCase(row)) return;
     const requested=++selection;
-    if(row&&row.difficulty==="master"){
+    if(archiveRequested){
+      const identity=catalogueIdentity;
+      const {data,error}=await Promise.resolve(window.db.rpc("daily_case_archive_case",{p_case_id:row.id})).catch(()=>({error:true}));
+      if(requested!==selection||identity!==catalogueIdentity)return;
+      if(error||!Array.isArray(data)||!validCase(data[0])||data[0].id!==row.id||data[0].difficulty!==level){
+        $("archiveStatus").textContent="This case requires current Premium access.";
+        return;
+      }
+      row=data[0];
+    }else if(row&&row.difficulty==="master"){
       const before=generation;
       const identity=catalogueIdentity;
       const {data,error}=await Promise.resolve(window.db.rpc("daily_case_releases")).catch(()=>({error:true}));
@@ -1042,6 +1096,8 @@ if (SUPABASE_KEY !== "unconfigured") {
           return;
         }
         catalogueStatus.textContent="";
+        run.archive=opened.data.archive===true;
+        if(run.archive)document.getElementById("caseNotice").textContent="Archive case. Your score is private and doesn’t affect the leaderboard.";
         if(opened.data.locked){
           run.locked=true;
           document.getElementById("caseNotice").textContent="Practice replay. Your original score won’t change.";
@@ -1124,7 +1180,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     const p_support=document.getElementById("supportingEvidence").value;
     if(!p_accused||!p_support){preview();return;}
     const mount=document.getElementById("accusationResult");
-    mount.textContent="Accuse "+caseView.suspects.find(x=>x.id===p_accused).name+"? Your ranked score will be final.";
+    mount.textContent="Accuse "+caseView.suspects.find(x=>x.id===p_accused).name+(run.archive?"? Your archive score will be private.":"? Your ranked score will be final.");
     const submit=document.createElement("button");
     submit.type="button";submit.className="primary";submit.textContent="Submit final accusation";
     mount.append(" ",submit);
@@ -1143,7 +1199,7 @@ if (SUPABASE_KEY !== "unconfigured") {
         run.ready=false;run.locked=true;
         showOfficial(data);
         mount.replaceChildren();
-        status.textContent="Ranked attempt closed.";
+        status.textContent=run.archive?"Archive case closed.":"Ranked attempt closed.";
         void refreshProfile({populate:false});
       }catch{
         if(active===run) status.textContent="Submission wasn’t confirmed. Retry to recover your first score.";
@@ -1168,12 +1224,13 @@ if (SUPABASE_KEY !== "unconfigured") {
   void loadCatalogue();
   setInterval(()=>{if(document.visibilityState==="visible")void loadCatalogue();},60000);
   void refreshProfile();
+  if(window.db)void loadArchive();
   window.db?.auth.onAuthStateChange((event,session)=>{
     const next=session?.user?.id||null;
     if(catalogueIdentity!==next){
       catalogueIdentity=next;
       clearOlderCatalogue();
-      setTimeout(()=>void loadCatalogue(),0);
+      setTimeout(()=>{void loadCatalogue();void loadArchive();},0);
     }
     if(event==="INITIAL_SESSION"){owner=next;return;}
     setTimeout(()=>void refreshProfile(),0);

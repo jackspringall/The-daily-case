@@ -66,7 +66,7 @@ try {
  start(process.env.AUTH_BINARY,["serve"],env,"gotrue");
  await wait(async()=> (await fetch(local(port.auth)+"/health")).ok);
  await sql.query(read(path.join(fixtures,"progress.sql")));
- for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql","release-hardening.sql","save-revisions.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
+ for(const name of ["scored-cases.sql","rankings.sql","rotation.sql","premium.sql","release-hardening.sql","save-revisions.sql","premium-archive.sql"])await sql.query(read(path.join(root,"supabase/staging",name)));
  const gate=(await sql.query(read(path.join(root,"supabase/staging/verify-free-beta.sql")))).rows;
  assert.deepEqual(gate.filter(row=>!row.passed),[]);
  const source={
@@ -79,6 +79,16 @@ try {
  values($1,'rookie','published',now(),$2,$3,(now() at time zone 'Europe/London')::date,$4,$5)`,
  [source.id,JSON.stringify(source.suspects),JSON.stringify(source.evidence),source.title,JSON.stringify(source.briefing)]);
  await sql.query("insert into case_solutions values($1,$2,$3,$4)",[source.id,source.solution.culprit_id,JSON.stringify(source.solution.correct_connections),JSON.stringify({hints:source.solution.hints,supporting_evidence:source.solution.supporting_evidence})]);
+ await sql.query(`insert into daily_cases(id,difficulty,status,published_at,suspects,evidence,case_date,title,briefing)
+   select 'archive-fixture-'||n,case when n=2 then 'master' else 'rookie' end,'archived',
+          now()-interval '2 days',suspects,evidence, ((now() at time zone 'Europe/London')::date-1),
+          'Archive sample '||n,briefing from daily_cases cross join generate_series(1,26) n where id=$1`,[source.id]);
+ await sql.query(`insert into case_solutions(case_id,culprit_id,correct_connections,scoring_rules)
+   select 'archive-fixture-'||n,culprit_id,correct_connections,scoring_rules
+   from case_solutions cross join generate_series(1,26) n where case_id=$1`,[source.id]);
+ await sql.query(`insert into daily_cases(id,difficulty,status,published_at,suspects,evidence,case_date,title,briefing)
+   select 'unreleased-archive-fixture','rookie','published',now()+interval '1 day',suspects,evidence,
+          ((now() at time zone 'Europe/London')::date+1),'Unreleased fixture',briefing from daily_cases where id=$1`,[source.id]);
  start(process.env.POSTGREST_BINARY,[],{PGRST_DB_URI:pgUrl("authenticator"),PGRST_DB_SCHEMAS:"public",PGRST_DB_ANON_ROLE:"anon",
     PGRST_JWT_SECRET:jwt,PGRST_SERVER_HOST:"127.0.0.1",PGRST_SERVER_PORT:String(port.rest)},"postgrest");
  await wait(async()=> (await fetch(local(port.rest)+"/daily_cases")).ok);
@@ -285,6 +295,64 @@ try {
   }finally{fs.rmSync(archive,{force:true});}
   console.log("PASS local PostgreSQL logical restore: saved progress and revisions, confirmed identities, first score and replay lock, release permissions and player isolation.");
  }
+ assert.equal(await recovered.locator("#archivePanel").isVisible(),false);
+ await sql.query(`insert into daily_case_internal.master_entitlements
+  select id,'active',now()+interval '1 day' from auth.users where email=$1`,[email]);
+ await recovered.reload();await checkText(recovered,"#account-status","Logged in as");
+ await recovered.locator("#archivePanel").waitFor({state:"visible"});
+ assert.equal(await recovered.locator("#archiveList button").count(),24);
+ await recovered.getByRole("button",{name:"Show older cases"}).click();
+ await recovered.waitForFunction(()=>document.querySelectorAll("#archiveList button").length===26);
+ assert.equal(await recovered.getByText("Unreleased fixture").count(),0);
+ const rankedBefore=await recovered.evaluate(async()=>(await window.db.rpc("daily_case_ranked_profile")).data);
+ await recovered.getByRole("button",{name:/Rookie: Archive sample 1 \(/}).click();
+ await checkText(recovered,"#caseNotice","Your score is private");
+ await checkText(recovered,"#game p[role=status]","Progress will save");
+ await recovered.getByRole("button",{name:"Inspect evidence"}).first().click();
+ await recovered.getByRole("button",{name:"Collect",exact:true}).first().click();
+ await recovered.getByRole("tab",{name:"Accusation"}).click();
+ await recovered.locator("#accused").selectOption("suspect-one");
+ await recovered.locator("#supportingEvidence").selectOption("clue-first");
+ await checkText(recovered,"#game p[role=status]","Progress saved");
+ await recovered.getByRole("button",{name:"Review accusation"}).click();
+ await recovered.getByRole("button",{name:"Submit final accusation"}).click();
+ await checkText(recovered,"#game p[role=status]","Archive case closed");
+ await checkText(recovered,"#officialResult","/50");
+ const rankedAfter=await recovered.evaluate(async()=>(await window.db.rpc("daily_case_ranked_profile")).data);
+ assert.deepEqual(rankedAfter,rankedBefore);
+ await recovered.getByRole("button",{name:/All cases/}).click();
+ await recovered.getByRole("button",{name:/Master Detective: Archive sample 2 \(/}).click();
+ await checkText(recovered,"#game p[role=status]","Progress will save");
+ await recovered.getByRole("tab",{name:"Hints"}).click();
+ await recovered.getByRole("button",{name:"Reveal hint"}).first().click();
+ await checkText(recovered,"#hintStatus","1 of 3");
+ await sql.query(`update daily_case_internal.master_entitlements set access_until=now()-interval '1 second'
+   where user_id=(select id from auth.users where email=$1)`,[email]);
+ const denied=await recovered.evaluate(async()=>{
+   const list=await window.db.rpc("daily_case_archive");
+   const hint=await window.db.rpc("daily_case_play",{p_case_id:"archive-fixture-2",p_action:"hint",p_level:2});
+   const pastFree=await window.db.rpc("daily_case_play",{p_case_id:"archive-fixture-1",p_action:"start"});
+   const detail=await window.db.rpc("daily_case_archive_case",{p_case_id:"archive-fixture-2"});
+   const save=await window.db.rpc("daily_case_save_versioned",{p_case_id:"archive-fixture-2",p_progress:{},p_expected:0});
+   const today=await window.db.rpc("daily_case_releases");
+   return {empty:list.data?.length===0,hintDenied:!!hint.error,freePastDenied:!!pastFree.error,detailEmpty:detail.data?.length===0,saveDenied:!!save.error,today:today.data?.some(x=>x.id==="auth-fixture")};
+ });
+ assert.deepEqual(denied,{empty:true,hintDenied:true,freePastDenied:true,detailEmpty:true,saveDenied:true,today:true});
+ await sql.query(`insert into public.case_sessions(user_id,case_id,started_at,hints_used)
+  select u.id,c.id,((c.case_date::timestamp + interval '20 hours') at time zone 'Europe/London'),0
+  from auth.users u cross join public.daily_cases c where u.email=$1 and c.id='archive-fixture-3'`,[other]);
+ await c.reload();await checkText(c,"#account-status","Logged in as");
+ const carryover=await c.evaluate(async()=>{
+   const list=await window.db.rpc("daily_case_releases");
+   const started=await window.db.rpc("daily_case_play",{p_case_id:"archive-fixture-3",p_action:"start"});
+   const finished=await window.db.rpc("daily_case_play",{p_case_id:"archive-fixture-3",p_action:"submit",
+     p_accused:"suspect-one",p_support:"clue-first",p_eliminated:[],p_connections:[]});
+   const stats=await window.db.rpc("daily_case_ranked_profile");
+   return {visible:list.data?.some(x=>x.id==="archive-fixture-3"&&x.resuming),started:started.data?.archive,
+      finish:finished.data?.archive,count:stats.data?.completed};
+ });
+ assert.deepEqual(carryover,{visible:true,started:false,finish:false,count:1});
+ console.log("PASS Premium archive: 26 released cases accessible across pages, no ranked-profile points, second case and hints, no future cases, expiry protection and today’s free case unaffected.");
  console.log("PASS real local Auth + PostgREST/Postgres + two independent browser sessions: email signup/confirmation, verified sign-in, autosave/restore, other-account isolation, version-conflict resolution, blocked arbitrary writes and compatible demo saves, logout, and password recovery preserving the saved case.");
 }finally{
  if(sql)await sql.end();

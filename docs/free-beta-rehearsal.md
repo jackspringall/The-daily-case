@@ -22,3 +22,8 @@ The output contains only index.html and Cloudflare Pages security headers. Revie
 The built-in Supabase SMTP sender only supports team email addresses. Public sign-up and recovery require an authorised transactional sender and a verified sending domain. Do not use an owner's personal SMTP password, a wide redirect wildcard, or disable confirmation to make a smoke test pass. Keep staging and production URLs separate in each project's Auth configuration.
 
 Before opening registration, verify from a separate browser: create an account with a controlled non-team mailbox, receive the confirmation, open it on mobile, confirm it returns to the intended host, log out, then request and use a password reset. Separately check resend, an unknown address, and an expired link. Record timestamps and pass/fail, not email links, tokens or passwords. Check delivery through the intended sender, not just the UI success message. Keep this gate open if messages cannot be received.
+
+
+## Premium case archive
+
+Layer premium-archive.sql after the beta schema once Premium is in scope. Today’s Rookie and Investigator stay free. Current members can open any previously released case (all difficulties) with no play-count quota. Scores from cases started in the archive stay private and do not change rankings or streaks. A daily case started during its release day can still be finished after midnight with its existing ranked rules. Expiry prevents opening or playing new archive sessions but does not erase progress or scores.
