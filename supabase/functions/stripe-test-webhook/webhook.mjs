@@ -49,29 +49,34 @@ export function createWebhook({stripe, signingSecret, priceId, observe, reconcil
     const id=eventSubscription(event);
     if (!stripeId(id,"sub")) return new Response("Ignored");
     try {
-      // A late webhook is a signal to read current Stripe state, not to apply
-      // its old payload. The observation fences overlapping deliveries.
-      const observation=await observe();
-      const current=await stripe.subscriptions.retrieve(id,{expand:["latest_invoice"]});
-      if (current.id!==id || current.livemode!==false) throw new Error("Wrong subscription");
-      if (current.metadata?.daily_case_source!==BILLING_SOURCE || !uuid(current.metadata?.daily_case_user))
-        return new Response("Ignored");
-      const items=current.items?.data;
-      if (!Array.isArray(items) || current.items.has_more) throw new Error("Incomplete subscription");
-      const matching=items.length===1 && items[0].price?.id===priceId && items[0].quantity===1;
-      const end=matching ? items[0].current_period_end : null;
-      const invoice=current.latest_invoice;
-      const paid=invoice && typeof invoice==="object" && invoice.livemode===false && invoice.status==="paid"
-        && invoice.amount_paid>0 && invoice.currency==="gbp"
-        && objectId(invoice.parent?.subscription_details?.subscription)===id;
-      if(matching && current.status==="active" && (typeof invoice==="string" || !Number.isSafeInteger(end)))
-        throw new Error("Incomplete billing details");
-      const accessUntil=matching && current.status==="active" && !current.pause_collection && paid
-        && Number.isSafeInteger(end) && end>0 && end<1e11 ? new Date(end*1000).toISOString() : null;
-      const result=await reconcile({p_event:event.id,p_subscription:id,p_user:current.metadata.daily_case_user,
-        p_access_until:accessUntil,p_observation:observation});
-      if (!["applied","duplicate","ignored"].includes(result)) throw new Error("Retry reconciliation");
-      return new Response("OK");
+      // A concurrent delivery may have stored a newer observation. Re-read
+      // Stripe once with a fresh fence; never retry using the stale snapshot.
+      for (let pass=0;pass<2;pass++){
+        // A late webhook is a signal to read current Stripe state, not to apply
+        // its old payload. The observation fences overlapping deliveries.
+        const observation=await observe();
+        const current=await stripe.subscriptions.retrieve(id,{expand:["latest_invoice"]});
+        if (current.id!==id || current.livemode!==false) throw new Error("Wrong subscription");
+        if (current.metadata?.daily_case_source!==BILLING_SOURCE || !uuid(current.metadata?.daily_case_user))
+          return new Response("Ignored");
+        const items=current.items?.data;
+        if (!Array.isArray(items) || current.items.has_more) throw new Error("Incomplete subscription");
+        const matching=items.length===1 && items[0].price?.id===priceId && items[0].quantity===1;
+        const end=matching ? items[0].current_period_end : null;
+        const invoice=current.latest_invoice;
+        const paid=invoice && typeof invoice==="object" && invoice.livemode===false && invoice.status==="paid"
+          && invoice.amount_paid>0 && invoice.currency==="gbp"
+          && objectId(invoice.parent?.subscription_details?.subscription)===id;
+        if(matching && current.status==="active" && (typeof invoice==="string" || !Number.isSafeInteger(end)))
+          throw new Error("Incomplete billing details");
+        const accessUntil=matching && current.status==="active" && !current.pause_collection && paid
+          && Number.isSafeInteger(end) && end>0 && end<1e11 ? new Date(end*1000).toISOString() : null;
+        const result=await reconcile({p_event:event.id,p_subscription:id,p_user:current.metadata.daily_case_user,
+          p_access_until:accessUntil,p_observation:observation});
+        if (["applied","duplicate","ignored"].includes(result)) return new Response("OK");
+        if (result!=="retry") break;
+      }
+      throw new Error("Retry reconciliation");
     } catch {
       // Do not log request bodies, tokens, payment details or player IDs.
       return new Response("Billing sync unavailable; retry",{status:503});

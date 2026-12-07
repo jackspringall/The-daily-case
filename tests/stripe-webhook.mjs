@@ -95,6 +95,27 @@ try {
  assert.equal(await reconcile({...entry,p_event:"evt_Newer",p_observation:newer}),"applied");
  assert.equal(await reconcile({...entry,p_event:"evt_Older",p_observation:older,p_access_until:new Date(end*1000).toISOString()}),"retry");
  assert.equal(await gated(),false);
+ const providerRace=[];
+ subs.get(sub).status="active";
+ subs.get(sub).latest_invoice.status="paid";
+ const raceHandler=createWebhook({stripe,signingSecret:secret,priceId:price,observe,reconcile:async input=>{
+   providerRace.push(input);
+   if(providerRace.length===1){subs.get(sub).latest_invoice.status="open";return "retry";}
+   return reconcile(input);
+ }});
+ const raceBody=JSON.stringify(event("Race","invoice.paid"));
+ const raceSignature=stripe.webhooks.generateTestHeaderString({secret,payload:raceBody});
+ const callRace=handler=>handler(new Request("https://example.test/",{method:"POST",body:raceBody,headers:{"stripe-signature":raceSignature}}));
+ assert.equal((await callRace(raceHandler)).status,200);
+ assert.equal(providerRace.length,2);
+ assert.ok(BigInt(providerRace[1].p_observation)>BigInt(providerRace[0].p_observation));
+ assert.ok(providerRace[0].p_access_until);
+ assert.equal(providerRace[1].p_access_until,null);
+ assert.equal(await gated(),false);
+ let repeatedConflict=0;
+ const unstable=createWebhook({stripe,signingSecret:secret,priceId:price,observe,reconcile:async()=>{repeatedConflict++;return "retry";}});
+ assert.equal((await callRace(unstable)).status,503);
+ assert.equal(repeatedConflict,2);
  await db.exec("set role authenticated");
  await assert.rejects(observe(),/permission denied/);
  await assert.rejects(reconcile({...entry,p_event:"evt_User",p_observation:newer}),/permission denied/);
