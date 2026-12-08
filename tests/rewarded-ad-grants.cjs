@@ -22,7 +22,7 @@ const id="demo-reward-1";
     create table public.case_progress(user_id uuid,case_id text,progress jsonb,updated_at timestamptz,primary key(user_id,case_id));
     create function public.submit_first_attempt(text,text,integer) returns void language sql as 'select';
   `);
-  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants","rewarded-ad-gate","rewarded-ad-delivery","rewarded-ad-recovery"]){
+  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants","rewarded-ad-gate","rewarded-ad-delivery","rewarded-ad-recovery","rewarded-ad-pending"]){
    await db.exec(read("supabase/staging/"+file+".sql"));
   }
   for(const p of players)await db.query("insert into auth.users values($1)",[p]);
@@ -55,6 +55,7 @@ const id="demo-reward-1";
   const catalogue=async c=>(await rows("select id from public.daily_case_releases() where id=$1",[c])).length;
   const details=async c=>(await rows("select evidence from public.daily_cases where id=$1",[c])).length;
   const offers=()=>rows("select * from public.daily_case_investigator_offer()");
+  const pending=()=>rows("select * from public.daily_case_investigator_pending()");
   const play=async(c,action)=>(await rows(
    "select public.daily_case_play($1,$2,1,'a','e1',array['b','c'],'[[\"e1\",\"e2\"]]') result",[c,action]))[0].result;
   const save=async c=>(await rows("select public.daily_case_save_versioned($1,'{}',0) result",[c]))[0].result;
@@ -127,6 +128,10 @@ const id="demo-reward-1";
   assert.ok(Date.parse(refreshed.expires_at)-Date.now()>2*60*1000);
   assert.equal(await begin(ticket),"ready");
   assert.equal(await begin(ticket),"verifying","starting twice must not show a second ad");
+  assert.deepEqual(await pending(),[{id:today}]);
+  await role("authenticated",second);
+  assert.deepEqual(await pending(),[]);
+  await role("authenticated",first);
   assert.equal(await status(today),"verifying");
   assert.deepEqual(await prepare(today),{status:"verifying"});
   await role("service_role");
@@ -180,6 +185,7 @@ const id="demo-reward-1";
   assert.equal(await record(late,"delayed-after-rollover"),true);
   assert.equal(await record(late,"delayed-after-rollover"),true);
   await role("authenticated",delayed);
+  assert.deepEqual(await pending(),[]);
   assert.equal(await status(today),"unlocked","reconnect recovers the original case grant without another ad");
   assert.equal(await status("inv-tomorrow"),"unavailable");
   assert.equal(await catalogue(today),1);
