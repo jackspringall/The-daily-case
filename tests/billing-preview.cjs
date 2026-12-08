@@ -30,7 +30,7 @@ const {spawnSync}=require("node:child_process");
    auth:{getSession:async()=>({data:{session:await session()}}),onAuthStateChange(cb){window.changeAuth=cb;}},
    rpc:(n)=>testRpc(n),functions:{invoke:(n,o)=>testCheckout(n,o)}
  })};`;
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||"/tmp/chromium"});
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  let active=false, auth=true, destination="https://other.example.test/checkout", calls=0, invokeGate=null, responseCode=null;
  const current={user:{id:"test-user",email:"test@example.test"},access_token:"test-player-token"};
  const other={user:{id:"other-user",email:"other@example.test"},access_token:"other-player-token"};
