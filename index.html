@@ -228,6 +228,10 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <button class="primary" style="margin-top:15px" id="reviewAccusation" onclick="previewAccusation()">Review accusation</button>
   <div id="accusationResult" aria-live="polite"></div>
   <div id="officialResult" role="status"></div>
+  <details id="caseReveal" class="item" hidden>
+   <summary>How the case was solved</summary>
+   <div id="caseRevealBody" aria-live="polite"></div>
+  </details>
  </div>
 </section>
 </main>
@@ -283,6 +287,9 @@ function startCase(level){
  renderHints();
  document.getElementById("accusationResult").innerHTML="";
  document.getElementById("officialResult").textContent="";
+ document.getElementById("caseReveal").hidden=true;
+ document.getElementById("caseReveal").open=false;
+ document.getElementById("caseRevealBody").replaceChildren();
  document.getElementById("accusationNotice").textContent=rankedMode?"Review your accusation before submitting. Your first score is final for the leaderboard.":"This preview does not submit or score a real attempt.";
  renderAll();
  showTab("evidence");
@@ -880,10 +887,54 @@ if (SUPABASE_KEY !== "unconfigured") {
     $("leaderboardCase").replaceChildren();
   }
 
+  async function loadCaseReveal(run,open){
+    const panel=$("caseReveal"),body=$("caseRevealBody");
+    if(!run?.locked||!run.ranked||active!==run||run.revealLoading)return;
+    if(run.revealLoaded){if(open)panel.open=true;return;}
+    run.revealLoading=true;
+    panel.hidden=false;
+    panel.open=!!open;
+    body.textContent="Loading the case explanation…";
+    const append=(tag,copy,to=body)=>{
+      const element=document.createElement(tag);
+      element.textContent=copy;
+      to.appendChild(element);
+      return element;
+    };
+    try{
+      const {data,error}=await window.db.rpc("daily_case_reveal",{p_case_id:run.caseId});
+      if(active!==run)return;
+      if(error)throw error;
+      if(!data){
+        panel.hidden=true;panel.open=false;body.replaceChildren();
+        return;
+      }
+      if(typeof data.culprit!=="string"||!Array.isArray(data.clues)||data.clues.length!==2||
+         !data.clues.every(clue=>typeof clue==="string")||typeof data.deduction!=="string"||
+         typeof data.red_herring!=="string")throw new Error("Invalid case explanation");
+      body.replaceChildren();
+      append("h3","Culprit: "+data.culprit);
+      append("h4","The two clues that cracked it");
+      const clues=append("ul","");
+      for(const clue of data.clues)append("li",clue,clues);
+      append("p",data.deduction);
+      append("h4","The red herring");
+      append("p",data.red_herring);
+      run.revealLoaded=true;
+    }catch{
+      if(active!==run)return;
+      body.textContent="Couldn’t load the explanation. Your score is saved.";
+      const retry=append("button","Retry explanation");
+      retry.type="button";retry.className="secondary";
+      retry.onclick=()=>void loadCaseReveal(run,true);
+    }finally{run.revealLoading=false;}
+  }
+
   function showOfficial(result){
     if(!result||!Number.isInteger(result.score)||!result.breakdown) return;
     const b=result.breakdown;
     officialResult.textContent=(result.accepted?"First result saved: ":"Your first result stays locked: ")+result.score+"/50. Accuracy "+b.accuracy+"/20, elimination "+b.elimination+"/10, hint independence "+b.hint_independence+"/10, speed "+b.speed+"/10.";
+    void loadCaseReveal(active,result.accepted===true);
   }
   const idList=(value,allowed)=>[...new Set(Array.isArray(value) ? value.filter(id=>allowed.has(id)) : [])];
   const game=document.getElementById("game");
@@ -1232,6 +1283,7 @@ if (SUPABASE_KEY !== "unconfigured") {
       clearTimeout(timer);
       generation++;
       active=null;
+      $("caseReveal").hidden=true;$("caseReveal").open=false;$("caseRevealBody").replaceChildren();
       pause(false);
       originalHome();
     }
