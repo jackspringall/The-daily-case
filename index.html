@@ -26,7 +26,13 @@ h3{font-size:16px;margin:0 0 8px}
 p{color:var(--muted);line-height:1.6}
 .eyebrow{color:var(--gold);font-size:10px;font-weight:bold;letter-spacing:2px;text-transform:uppercase}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;margin:15px 0}
-.levels{display:grid;grid-template-columns:1fr;gap:12px;margin:22px 0}
+.case-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px;margin:14px 0}
+.home-actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.account-link{color:var(--gold);text-underline-offset:3px}
+#account-panel{scroll-margin-top:16px}
+.tier-copy{margin:4px 0 0}
+.tier-copy li{margin:7px 0;color:var(--muted);line-height:1.45}
+#rankedList .level{min-height:66px}
 .level{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;text-align:left;color:var(--text);cursor:pointer;transition:.2s}
 .level:hover{border-color:var(--gold);transform:translateY(-2px)}
 .level .type{color:var(--gold);font-size:10px;letter-spacing:1.5px;font-weight:bold}
@@ -59,7 +65,6 @@ select{width:100%;padding:12px;background:var(--panel2);color:var(--text);border
 footer{text-align:center;color:var(--muted);font-size:10px;letter-spacing:1px;padding:25px}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 @media(min-width:650px){
- .levels{grid-template-columns:repeat(3,1fr)}
  .grid-two{grid-template-columns:1fr 1fr}
 }
 </style>
@@ -67,44 +72,39 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <body>
 <header>
  <div class="logo">THE <span>DAILY CASE</span></div>
- <div class="header-right">INVESTIGATE · DEDUCE · SOLVE</div>
+ <a class="account-link" href="#account-panel">Player account</a>
 </header>
 
 <main>
 <section id="home">
  <div class="eyebrow">Your daily investigations</div>
  <h1>Every clue tells a story.</h1>
- <p>Three cases. Three difficulty levels. Can you uncover the truth?</p>
+ <p>Inspect the evidence, connect the clues and make your accusation. Your first scored attempt is the one that counts.</p>
 
- <div class="levels">
-  <button class="level" onclick="startCase('rookie')">
-   <div class="type">FREE · EASY</div>
-   <h3>Rookie</h3>
-   <p>Get started with a shorter investigation.</p>
-   <div class="duration">3–5 MINUTES</div>
-  </button>
-  <button class="level" onclick="startCase('investigator')">
-   <div class="type">FREE · MEDIUM</div>
-   <h3>Investigator</h3>
-   <p>More suspects, more evidence, tougher deductions.</p>
-   <div class="duration">6–10 MINUTES</div>
-  </button>
-  <button class="level" onclick="startCase('master')">
-   <div class="type">PREMIUM · EXTREME</div>
-   <h3>Master Detective</h3>
-   <p>The toughest daily cases, plus unlimited access to past investigations.</p>
-   <div class="duration">10–20 MINUTES</div>
-  </button>
- </div>
-
- 
- <section class="panel" id="rankedCases" hidden>
-  <div class="eyebrow">Ranked cases</div>
-  <h2>Today’s investigations</h2>
-  <div id="rankedList" class="cards"></div>
-  <p id="catalogueStatus" role="status"></p>
+ <section class="panel" id="rankedCases" aria-labelledby="todayTitle">
+  <div class="eyebrow">Ranked cases · New at UK midnight</div>
+  <h2 id="todayTitle">Today’s investigations</h2>
+  <p id="catalogueStatus" role="status">Checking today’s cases…</p>
+  <div id="rankedList" class="case-grid"></div>
   <div id="resumableCases"></div>
  </section>
+ <section class="panel" id="practicePanel" aria-labelledby="practiceTitle">
+  <div class="eyebrow">Practice · No account needed</div>
+  <h2 id="practiceTitle">The Missing Museum Ledger</h2>
+  <p>Try the evidence board and hints in a short practice case. It doesn’t affect the leaderboard.</p>
+  <button class="secondary" type="button" onclick="startCase('rookie')">Play the practice case</button>
+ </section>
+ <section class="panel" id="difficultyGuide" aria-labelledby="difficultyTitle">
+  <div class="eyebrow">Pick your challenge</div>
+  <h2 id="difficultyTitle">Three ways to investigate</h2>
+  <ul class="tier-copy">
+   <li><strong>Rookie</strong> · Free, no ad required. Usually 3–5 minutes.</li>
+   <li><strong>Investigator</strong> · More suspects and evidence. Usually 6–10 minutes.</li>
+   <li><strong>Master Detective</strong> · Premium. Usually 10–20 minutes, plus unlimited access to released archive cases.</li>
+  </ul>
+ </section>
+
+ 
  <section class="panel" id="archivePanel" hidden>
   <div class="eyebrow">Premium</div>
   <h2>Case archive</h2>
@@ -277,7 +277,7 @@ function startCase(level){
  document.getElementById("home").classList.add("hidden");
  document.getElementById("game").classList.remove("hidden");
  const labels={rookie:"ROOKIE · FREE",investigator:"INVESTIGATOR · FREE",master:"MASTER DETECTIVE · PREMIUM"};
- document.getElementById("difficultyLabel").textContent=labels[level];
+ document.getElementById("difficultyLabel").textContent=rankedMode?labels[level]:"PRACTICE · UNRANKED";
  document.getElementById("caseTitle").textContent=caseView.title;
  document.getElementById("briefing").textContent=caseView.briefing;
  document.getElementById("caseNotice").textContent=rankedMode?"Your first submitted accusation locks your score for this case.":"DEMO PREVIEW · This sample case is for testing the interface. It is not a published daily case and has no official answer or score.";
@@ -520,11 +520,15 @@ if (SUPABASE_KEY !== "unconfigured") {
   </script>
 <script>
 (function () {
-  const panel = document.createElement("div");
-  panel.style.cssText = "width:calc(100% - 34px);max-width:420px;margin:20px auto;padding:20px;background:#111d30;border:1px solid #d8b66b;border-radius:12px;color:white;font-family:Arial";
+  const panel = document.createElement("section");
+  panel.id="account-panel";
+  panel.className="panel";
+  panel.setAttribute("aria-labelledby","account-title");
+  panel.tabIndex=-1;
+  panel.style.cssText = "width:calc(100% - 34px);max-width:520px;margin:20px auto";
 
   panel.innerHTML = `
-    <h2 style="color:#d8b66b">Player Account</h2>
+    <h2 id="account-title">Player account</h2>
     <p id="account-status" role="status">Create an account or log in.</p>
     <label for="account-email">Email address</label>
     <input id="account-email" type="email" autocomplete="email" style="display:block;width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
@@ -542,7 +546,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     <button id="account-logout" class="secondary" style="display:none">Log out</button>
   `;
 
-  document.body.insertBefore(panel, document.body.firstChild);
+  document.querySelector("footer").before(panel);
 
   const status = document.getElementById("account-status");
   const email = document.getElementById("account-email");
@@ -792,7 +796,10 @@ if (SUPABASE_KEY !== "unconfigured") {
     validRows(row.evidence,["name","description"])&&validRows(row.suspects,["name","description","role"]);
 
   async function loadCatalogue(){
-    if(!window.db) return;
+    if(!window.db){
+      catalogueStatus.textContent="Ranked cases aren’t available right now. You can still play the practice case.";
+      return;
+    }
     const token=++catalogueToken;
     try{
       const {data,error}=await window.db.rpc("daily_case_releases");
@@ -800,7 +807,7 @@ if (SUPABASE_KEY !== "unconfigured") {
       if(error||!Array.isArray(data)){
         document.getElementById("rankedCases").hidden=false;
         catalogueSignature=null;
-        catalogueStatus.textContent="Couldn’t check today’s cases. The unranked demo is still available.";
+        catalogueStatus.textContent="Couldn’t check today’s cases. You can still play the practice case.";
         return;
       }
       const cases=data.filter(validCase);
@@ -839,7 +846,7 @@ if (SUPABASE_KEY !== "unconfigured") {
       if(token===catalogueToken){
         document.getElementById("rankedCases").hidden=false;
         catalogueSignature=null;
-        catalogueStatus.textContent="Couldn’t check today’s cases. The unranked demo is still available.";
+        catalogueStatus.textContent="Couldn’t check today’s cases. You can still play the practice case.";
       }
     }
   }
@@ -1126,7 +1133,8 @@ if (SUPABASE_KEY !== "unconfigured") {
       if(!run.userId){
         if(row){
           originalHome();
-          catalogueStatus.textContent="Log in to start a ranked case. The unranked demo is still available.";
+          catalogueStatus.textContent="Log in to start a ranked case. You can play the practice case without an account.";
+          $("account-email")?.focus();
         }else status.textContent="Log in to save demo progress across devices.";
         return;
       }
