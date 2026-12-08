@@ -4,8 +4,8 @@ const fs=require("node:fs");
 const path=require("node:path");
 const {PGlite}=require("@electric-sql/pglite");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
-const players=Array.from({length:4},(_,i)=>"00000000-0000-0000-0000-00000000000"+(i+1));
-const [first,second,paid,expiring]=players;
+const players=Array.from({length:5},(_,i)=>"00000000-0000-0000-0000-00000000000"+(i+1));
+const [first,second,paid,expiring,resuming]=players;
 const today="inv-today";
 const fixture="simulated-provider";
 const id="demo-reward-1";
@@ -22,7 +22,7 @@ const id="demo-reward-1";
     create table public.case_progress(user_id uuid,case_id text,progress jsonb,updated_at timestamptz,primary key(user_id,case_id));
     create function public.submit_first_attempt(text,text,integer) returns void language sql as 'select';
   `);
-  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants"]){
+  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants","rewarded-ad-gate"]){
    await db.exec(read("supabase/staging/"+file+".sql"));
   }
   for(const p of players)await db.query("insert into auth.users values($1)",[p]);
@@ -32,6 +32,12 @@ const id="demo-reward-1";
     insert into public.daily_cases(id,difficulty,status,case_date,published_at,title)
      values($1,$2,$3,(now() at time zone 'Europe/London')::date+$4::int,now()-interval '1 minute',$1)
    `,row);
+  }
+  for(const c of [today,"rookie"]){
+   await db.query(`update public.daily_cases set briefing='"Test case"',
+      suspects='[{"id":"a"},{"id":"b"},{"id":"c"}]',evidence='[{"id":"e1"},{"id":"e2"}]' where id=$1`,[c]);
+   await db.query(`insert into public.case_solutions(case_id,culprit_id,correct_connections,scoring_rules)
+     values($1,'a','[["e1","e2"]]', '{"hints":["One","Two","Three"],"supporting_evidence":["e1"]}')`,[c]);
   }
   const role=async(name,user="")=>{
    await db.exec("reset role; set role "+name);
@@ -43,6 +49,20 @@ const id="demo-reward-1";
   const status=c=>invoke("status",[c]);
   const record=(ticket,event=id)=>invoke("record",[ticket,fixture,event]);
 
+  const rows=async(query,args=[])=>(await db.query(query,args)).rows;
+  const catalogue=async c=>(await rows("select id from public.daily_case_releases() where id=$1",[c])).length;
+  const details=async c=>(await rows("select evidence from public.daily_cases where id=$1",[c])).length;
+  const offers=()=>rows("select * from public.daily_case_investigator_offer()");
+  const play=async(c,action)=>(await rows(
+   "select public.daily_case_play($1,$2,1,'a','e1',array['b','c'],'[[\"e1\",\"e2\"]]') result",[c,action]))[0].result;
+  const save=async c=>(await rows("select public.daily_case_save_versioned($1,'{}',0) result",[c]))[0].result;
+  const flag=async enabled=>{
+   await db.exec("reset role");
+   await db.query("update daily_case_internal.investigator_gate set enabled=$1",[enabled]);
+  };
+  await role("authenticated",resuming);
+  assert.deepEqual(await offers(),[]);
+  assert.equal((await play(today,"start")).locked,false);
   await role("anon");
   await assert.rejects(status(today),/permission denied/);
   await assert.rejects(prepare(today),/permission denied/);
@@ -68,6 +88,28 @@ const id="demo-reward-1";
   const old=(await prepare(today)).ticket;
   await db.exec("reset role");
   await db.query("update daily_case_internal.rewarded_investigator set expires_at=now()-interval '1 second' where ticket=$1",[old]);
+  await flag(true);
+  await role("anon");
+  assert.equal(await catalogue(today),0);
+  assert.equal(await details(today),0);
+  assert.deepEqual(Object.keys((await offers())[0]).sort(),["case_date","id"]);
+  assert.equal(await catalogue("rookie"),1);
+  await role("authenticated",second);
+  assert.equal(await catalogue(today),0);
+  assert.equal(await details(today),0);
+  assert.equal((await offers())[0].id,today);
+  for(const a of ["start","hint","submit"])await assert.rejects(play(today,a),/unlock required/);
+  await assert.rejects(save(today),/Start the case before saving/);
+  await assert.rejects(db.query("select daily_case_internal.play_case_before_investigator_gate($1,'start',null,null,null,null,null)",[today]),/permission denied/);
+  assert.equal((await play("rookie","start")).locked,false);
+  await role("authenticated",paid);
+  assert.equal(await catalogue(today),1);
+  assert.deepEqual(await offers(),[]);
+  assert.equal((await play(today,"start")).locked,false);
+  await role("authenticated",resuming);
+  assert.equal(await catalogue(today),1);
+  assert.equal((await save(today)).saved,true);
+  assert.equal((await play(today,"hint")).locked,false);
   await role("service_role");
   assert.equal(await record(old),false);
   assert.equal(await record("00000000-0000-0000-0000-000000000099"),false);
@@ -80,8 +122,25 @@ const id="demo-reward-1";
   await role("authenticated",first);
   assert.equal(await status(today),"unlocked");
   assert.deepEqual(await prepare(today),{status:"unlocked"});
+  assert.equal(await catalogue(today),1);
+  assert.equal(await details(today),1);
+  assert.deepEqual(await offers(),[]);
+  assert.equal((await play(today,"start")).locked,false);
+  assert.equal((await save(today)).saved,true);
+  assert.equal((await play(today,"hint")).locked,false);
+  const firstResult=await play(today,"submit");
+  assert.ok(Number.isInteger(firstResult.score));
+  const replay=await play(today,"submit");
+  assert.equal(replay.accepted,false);
+  assert.equal(replay.score,firstResult.score);
   await role("authenticated",second);
   assert.equal(await status(today),"locked");
+  await flag(false);
+  await role("authenticated",second);
+  assert.equal(await catalogue(today),1);
+  assert.equal(await details(today),1);
+  assert.deepEqual(await offers(),[]);
+  await flag(true);
   await role("authenticated",expiring);
   const replacement=(await prepare(today)).ticket;
   assert.notEqual(replacement,old);
@@ -90,12 +149,16 @@ const id="demo-reward-1";
   assert.equal(await record(replacement,"different-reward"),true);
   await db.exec("reset role");
   await db.query("update public.daily_cases set case_date=case_date-2 where id=$1",[today]);
+  await db.query("update public.case_sessions set started_at=started_at-interval '2 days' where user_id=$1 and case_id=$2",[resuming,today]);
+  await role("authenticated",resuming);
+  assert.equal(await catalogue(today),1);
+  assert.equal((await play(today,"start")).archive,false);
   await role("authenticated",first);
   assert.equal(await status(today),"unlocked");
   await role("authenticated",second);
   assert.deepEqual(await prepare(today),{status:"unavailable"});
   await role("service_role");
   assert.equal(await record(other,"third-reward"),false);
-  console.log("PASS provider-neutral rewarded grant: private tickets, role isolation, Premium bypass, expiry and rollover, callback replay and event uniqueness; normal beta catalogue unchanged.");
+  console.log("PASS provider-neutral rewarded grant: private tickets, role isolation, Premium bypass, expiry and rollover, callback replay and event uniqueness; feature flag, hidden details, start/save/score gates, Premium bypass, and old-case resume.");
  }finally{await db.close();}
 })().catch(e=>{console.error(e.message);process.exitCode=1});
