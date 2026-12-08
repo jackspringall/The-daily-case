@@ -17,6 +17,12 @@ Build free frontend assets into a new folder with:
 The output contains only index.html and Cloudflare Pages security headers. Review and deploy that directory, not the source checkout. The source checkout is unconfigured and cannot sign in. The builder rejects the known live Supabase project; use a separate, approved test project. Verify the exact backend in the served page before exercising sign-in or writes. Do not reuse older automatic Cloudflare previews, which predate this safeguard. The Stripe preview has its own build command in billing-test.md; do not copy payment-preview assets to the free deployment. Private solution files, fixtures, scripts, SQL and account configuration are never frontend artifacts.
 
 
+After publishing to the Cloudflare staging branch, verify the served page against the exact reviewed index from the preview artifact:
+
+    node scripts/verify-free-preview.mjs https://BRANCH.the-daily-case.pages.dev https://STAGING-PROJECT.supabase.co ./free-preview/index.html
+
+This read-only check rejects redirects, a production backend, billing-preview markers, a mismatched build, and missing cache or browser protection headers. Use the approved artifact or the exact reviewed deployment branch revision, not a downloaded copy of the running page. Run it before hosted browser tests; it does not prove that signup, saving, or billing works.
+
 ## Public account email launch gate
 
 The built-in Supabase SMTP sender only supports team email addresses. Public sign-up and recovery require an authorised transactional sender and a verified sending domain. Do not use an owner's personal SMTP password, a wide redirect wildcard, or disable confirmation to make a smoke test pass. Keep staging and production URLs separate in each project's Auth configuration.
