@@ -4,8 +4,8 @@ const fs=require("node:fs");
 const path=require("node:path");
 const {PGlite}=require("@electric-sql/pglite");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
-const players=Array.from({length:5},(_,i)=>"00000000-0000-0000-0000-00000000000"+(i+1));
-const [first,second,paid,expiring,resuming]=players;
+const players=Array.from({length:6},(_,i)=>"00000000-0000-0000-0000-00000000000"+(i+1));
+const [first,second,paid,expiring,resuming,delayed]=players;
 const today="inv-today";
 const fixture="simulated-provider";
 const id="demo-reward-1";
@@ -22,7 +22,7 @@ const id="demo-reward-1";
     create table public.case_progress(user_id uuid,case_id text,progress jsonb,updated_at timestamptz,primary key(user_id,case_id));
     create function public.submit_first_attempt(text,text,integer) returns void language sql as 'select';
   `);
-  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants","rewarded-ad-gate"]){
+  for(const file of ["scored-cases","rankings","rotation","premium","release-hardening","save-revisions","premium-archive","case-reveal","rewarded-ad-grants","rewarded-ad-gate","rewarded-ad-delivery","rewarded-ad-recovery"]){
    await db.exec(read("supabase/staging/"+file+".sql"));
   }
   for(const p of players)await db.query("insert into auth.users values($1)",[p]);
@@ -35,9 +35,10 @@ const id="demo-reward-1";
   }
   for(const c of [today,"rookie"]){
    await db.query(`update public.daily_cases set briefing='"Test case"',
-      suspects='[{"id":"a"},{"id":"b"},{"id":"c"}]',evidence='[{"id":"e1"},{"id":"e2"}]' where id=$1`,[c]);
+      suspects='[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]',
+      evidence='[{"id":"e1","name":"Clue one"},{"id":"e2","name":"Clue two"}]' where id=$1`,[c]);
    await db.query(`insert into public.case_solutions(case_id,culprit_id,correct_connections,scoring_rules)
-     values($1,'a','[["e1","e2"]]', '{"hints":["One","Two","Three"],"supporting_evidence":["e1"]}')`,[c]);
+     values($1,'a','[["e1","e2"]]', '{"hints":["One","Two","Three"],"supporting_evidence":["e1"],"explanation":{"clues":["e1","e2"],"deduction":"Fixture.","red_herring":"Also a fixture."}}')`,[c]);
   }
   const role=async(name,user="")=>{
    await db.exec("reset role; set role "+name);
@@ -46,6 +47,7 @@ const id="demo-reward-1";
   const invoke=async(name,args)=> (await db.query("select public.daily_case_investigator_reward_"+name+
    "("+args.map((_,i)=>"$"+(i+1)).join(",")+") result",args)).rows[0].result;
   const prepare=c=>invoke("prepare",[c]);
+  const begin=ticket=>invoke("begin",[ticket]);
   const status=c=>invoke("status",[c]);
   const record=(ticket,event=id)=>invoke("record",[ticket,fixture,event]);
 
@@ -66,6 +68,7 @@ const id="demo-reward-1";
   await role("anon");
   await assert.rejects(status(today),/permission denied/);
   await assert.rejects(prepare(today),/permission denied/);
+  await assert.rejects(begin("00000000-0000-0000-0000-000000000099"),/permission denied/);
   await role("authenticated",first);
   assert.equal(await status(today),"locked");
   for(const c of ["inv-yesterday","inv-tomorrow","rookie","master","missing"]){
@@ -81,6 +84,7 @@ const id="demo-reward-1";
   await role("authenticated",second);
   const other=(await prepare(today)).ticket;
   assert.notEqual(other,ticket);
+  assert.equal(await begin(ticket),"unavailable");
   await role("authenticated",paid);
   assert.equal(await status(today),"premium");
   assert.deepEqual(await prepare(today),{status:"premium"});
@@ -114,6 +118,18 @@ const id="demo-reward-1";
   assert.equal(await record(old),false);
   assert.equal(await record("00000000-0000-0000-0000-000000000099"),false);
   assert.equal(await record(ticket,"invalid event spaces"),false);
+  assert.equal(await record(ticket),false,"provider cannot grant before the signed-in owner reserves playback");
+  await db.exec("reset role");
+  await db.query("update daily_case_internal.rewarded_investigator set expires_at=now()+interval '3 seconds' where ticket=$1",[ticket]);
+  await role("authenticated",first);
+  const refreshed=await prepare(today);
+  assert.equal(refreshed.ticket,ticket,"preflight refresh must not discard a valid ticket");
+  assert.ok(Date.parse(refreshed.expires_at)-Date.now()>2*60*1000);
+  assert.equal(await begin(ticket),"ready");
+  assert.equal(await begin(ticket),"verifying","starting twice must not show a second ad");
+  assert.equal(await status(today),"verifying");
+  assert.deepEqual(await prepare(today),{status:"verifying"});
+  await role("service_role");
   assert.equal(await record(ticket),true);
   assert.equal(await record(ticket),true);
   assert.equal(await record(ticket,"different-reward"),false);
@@ -144,11 +160,42 @@ const id="demo-reward-1";
   await role("authenticated",expiring);
   const replacement=(await prepare(today)).ticket;
   assert.notEqual(replacement,old);
+  assert.equal(await begin(replacement),"ready");
   await role("service_role");
   assert.equal(await record(old,"different-reward"),false);
   assert.equal(await record(replacement,"different-reward"),true);
   await db.exec("reset role");
+  await role("authenticated",delayed);
+  const late=(await prepare(today)).ticket;
+  assert.equal(await begin(late),"ready");
+  await db.exec("reset role");
+  // Timestamped fixture: ad began on the case day and the callback arrives after
+  // that London day changed, still within its synthetic callback window.
   await db.query("update public.daily_cases set case_date=case_date-2 where id=$1",[today]);
+  await db.query("update daily_case_internal.rewarded_investigator set playback_at=playback_at-interval '2 days' where ticket=$1",[late]);
+  await role("authenticated",delayed);
+  assert.equal(await status(today),"verifying");
+  assert.deepEqual(await prepare(today),{status:"verifying"});
+  await role("service_role");
+  assert.equal(await record(late,"delayed-after-rollover"),true);
+  assert.equal(await record(late,"delayed-after-rollover"),true);
+  await role("authenticated",delayed);
+  assert.equal(await status(today),"unlocked","reconnect recovers the original case grant without another ad");
+  assert.equal(await status("inv-tomorrow"),"unavailable");
+  assert.equal(await catalogue(today),1);
+  assert.equal((await play(today,"start")).archive,true,"new starts after London midnight are practice only");
+  assert.equal((await save(today)).saved,true);
+  const lateResult=await play(today,"submit");
+  assert.deepEqual([lateResult.archive,lateResult.accepted],[true,true]);
+  assert.equal((await rows("select public.daily_case_reveal($1) as show",[today]))[0].show.culprit,"A");
+  assert.deepEqual(await rows("select * from public.daily_case_archive()"),[],"earned case is not full Premium access");
+  const lateProfile=(await rows("select public.daily_case_ranked_profile() as profile"))[0].profile;
+  assert.equal(lateProfile.points,0,"late case cannot change ranked points");
+  assert.equal(lateProfile.completed,0,"late case cannot change ranked completions");
+  await role("authenticated",second);
+  assert.equal(await catalogue(today),0);
+  await assert.rejects(play(today,"start"),/unlock required/);
+  await db.exec("reset role");
   await db.query("update public.case_sessions set started_at=started_at-interval '2 days' where user_id=$1 and case_id=$2",[resuming,today]);
   await role("authenticated",resuming);
   assert.equal(await catalogue(today),1);
@@ -159,6 +206,6 @@ const id="demo-reward-1";
   assert.deepEqual(await prepare(today),{status:"unavailable"});
   await role("service_role");
   assert.equal(await record(other,"third-reward"),false);
-  console.log("PASS provider-neutral rewarded grant: private tickets, role isolation, Premium bypass, expiry and rollover, callback replay and event uniqueness; feature flag, hidden details, start/save/score gates, Premium bypass, and old-case resume.");
+  console.log("PASS provider-neutral rewarded grant: private tickets, role isolation, Premium bypass, expiry and rollover, callback replay and event uniqueness; feature flag, hidden details, start/save/score gates, Premium bypass, old-case resume, near-expiry refresh, one playback claim and delayed reward recovery.");
  }finally{await db.close();}
 })().catch(e=>{console.error(e.message);process.exitCode=1});
