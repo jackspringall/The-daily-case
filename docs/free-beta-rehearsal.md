@@ -25,7 +25,15 @@ This read-only check rejects redirects, a production backend, billing-preview ma
 
 ## Public account email launch gate
 
-The built-in Supabase SMTP sender only supports team email addresses. Public sign-up and recovery require an authorised transactional sender and a verified sending domain. Do not use an owner's personal SMTP password, a wide redirect wildcard, or disable confirmation to make a smoke test pass. Keep staging and production URLs separate in each project's Auth configuration.
+The built-in Supabase SMTP sender only supports team email addresses. Public sign-up and recovery require an authorised transactional sender. Use an authenticated sending domain for launch. Do not use an owner's personal SMTP password, a wide redirect wildcard, or disable confirmation to make a smoke test pass. Keep staging and production URLs separate in each project's Auth configuration.
+
+Before the delivery test, run this read-only check using the reviewed preview artifact:
+
+    node scripts/verify-auth-email-policy.mjs https://STAGING-PROJECT.supabase.co ./free-preview/index.html
+
+It checks that new email accounts are accepted, email confirmation is required and anonymous accounts are disabled. This cannot verify sender configuration, DNS, redirects, or delivery.
+
+If no project sending domain is available yet, [Brevo’s free plan](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan) is an option for this staging check, subject to account approval, sender verification and [transactional activation](https://help.brevo.com/hc/en-us/articles/115000188150-Troubleshooting-Issues-with-Brevo-SMTP). Brevo can [replace unauthenticated From addresses](https://help.brevo.com/hc/en-us/articles/14925263522578-Comply-with-Gmail-Yahoo-and-Microsoft-s-requirements-for-email-senders); verify the actual received sender, not just the address entered. For production, prefer a verified subdomain of a domain the project already controls. Do not buy a domain, create an account, or leave a trial upgrade enabled without approval. Keep each environment's SMTP credential scoped to the app, and turn tracking off for one-time links where supported.
 
 Before opening registration, verify from a separate browser: create an account with a controlled non-team mailbox, receive the confirmation, open it on mobile, confirm it returns to the intended host, log out, then request and use a password reset. Separately check resend, an unknown address, and an expired link. Record timestamps and pass/fail, not email links, tokens or passwords. Check delivery through the intended sender, not just the UI success message. Keep this gate open if messages cannot be received.
 
