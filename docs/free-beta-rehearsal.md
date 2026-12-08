@@ -41,3 +41,9 @@ Before opening registration, verify from a separate browser: create an account w
 ## Premium case archive
 
 Layer premium-archive.sql after the beta schema once Premium is in scope. Today’s Rookie and Investigator stay free. Current members can open any previously released case (all difficulties) with no play-count quota. Scores from cases started in the archive stay private and do not change rankings or streaks. A daily case started during its release day can still be finished after midnight with its existing ranked rules. Expiry prevents opening or playing new archive sessions but does not erase progress or scores.
+
+## Post-submit case explanations
+
+Apply case-reveal.sql after premium-archive.sql and before deploying a frontend with the reveal panel. Generate release seeds with `--require-explanations`. In each private solution, add an `explanation` with two distinct evidence IDs in `clues`, a short `deduction` connecting the evidence, and a `red_herring` that explains why the tempting alternative does not fit. Never include explanations in public case data, static assets or diagnostics.
+
+The result always keeps its original score. A verified first submission opens the reveal, whereas a reopened case keeps it collapsed to avoid spoiling practice. Test an unsubmitted attempt, a different signed-in player, a finished case, replay and expired archive access. Use synthetic cases on hosted staging.
