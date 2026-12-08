@@ -30,7 +30,11 @@ const session={user:{id:"test-user",email:"detective@example.test"}};
  const incident="demo-museum-ledger-rookie";
  try{
   const a=await open();
-  await a.page.evaluate(()=>startCase("rookie"));
+  await a.page.getByRole("heading",{name:"Today’s investigations"}).waitFor();
+  assert.equal(await a.page.getByRole("button",{name:"Play the practice case"}).count(),1);
+  assert.equal(await a.page.getByRole("button",{name:/Get started with a shorter investigation/}).count(),0);
+  await a.page.getByRole("button",{name:"Play the practice case"}).click();
+  await a.page.getByText("PRACTICE · UNRANKED",{exact:true}).waitFor();
   await a.page.waitForFunction(()=>document.querySelector("#game p[role=status]").textContent==="Progress will save as you play.");
   await a.page.getByRole("button",{name:"Inspect evidence"}).first().click();
   await a.page.getByRole("button",{name:"Collect",exact:true}).first().click();
