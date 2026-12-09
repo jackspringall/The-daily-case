@@ -4,9 +4,10 @@ import path from "node:path";
 const [input,out,origin,backend,key]=process.argv.slice(2);
 if(!input||!out||!origin||!backend||!key) throw new Error("Usage: node ... index.html ./sandbox-preview ORIGIN BACKEND_URL PUBLISHABLE_KEY");
 const app=new URL(origin), api=new URL(backend);
-if(app.protocol!=="https:"||origin!==app.origin||app.hostname==="the-daily-case.pages.dev"||
+const blockedPreviewHosts=new Set(["the-daily-case.pages.dev", "stg-free-auth.the-daily-case.pages.dev"]);
+if(app.protocol!=="https:"||origin!==app.origin||blockedPreviewHosts.has(app.hostname.replace(/\.$/,""))||
    api.protocol!=="https:"||backend!==api.origin||!api.hostname.endsWith(".supabase.co")||
-   api.hostname==="axyxaplbftvryuemkdkm.supabase.co"||!/^sb_publishable_[a-zA-Z0-9_-]+$/.test(key))
+   api.hostname.replace(/\.$/,"")==="axyxaplbftvryuemkdkm.supabase.co"||!/^sb_publishable_[a-zA-Z0-9_-]+$/.test(key))
   throw new Error("Provide a dedicated preview and separate Supabase project with a publishable key.");
 const html=fs.readFileSync(input,"utf8");
 const replacements=[
@@ -25,3 +26,9 @@ if(fs.existsSync(dir))throw new Error("Preview output directory must be new.");
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,"index.html"),next);
 fs.copyFileSync(path.join(path.dirname(input),"billing-preview.js"),path.join(dir,"billing-preview.js"));
+fs.writeFileSync(path.join(dir,"_headers"),`/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Cache-Control: no-store
+`);
