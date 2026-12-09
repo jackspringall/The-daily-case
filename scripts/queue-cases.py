@@ -7,7 +7,10 @@ from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument('first_day',type=date.fromisoformat)
 p.add_argument('packs',nargs='+',type=Path)
+p.add_argument('--solution-layout',required=True,choices=('current','legacy'),
+               help='Use legacy when case_solutions has the correct_deductions column')
 p.add_argument('--release-free',action='store_true',help='Set free rows to published with a future London midnight')
+p.add_argument('--require-explanations',action='store_true',help='Require a private post-case explanation for every case')
 args=p.parse_args()
 if args.release_free:
     from datetime import datetime
@@ -24,7 +27,30 @@ def key(value):
 def need(condition,message):
     if not condition:
         raise ValueError(message)
+legacy=args.solution_layout=='legacy'
 commands=["begin;","set local standard_conforming_strings=on;"]
+commands+=["do $$", "begin", f"""
+    if (
+        select exists(select 1 from pg_catalog.pg_attribute
+        where attrelid='public.case_solutions'::regclass
+          and attname='correct_deductions' and attnum>0 and not attisdropped)
+    ) is distinct from {'true' if legacy else 'false'} then
+        raise exception 'Case solution layout does not match the plan';
+    end if;
+    if pg_catalog.has_any_column_privilege('anon','public.case_solutions','select')
+       or pg_catalog.has_any_column_privilege('authenticated','public.case_solutions','select') then
+        raise exception 'Case solutions must not be readable by player roles';
+    end if;"""]
+if args.require_explanations:
+    commands+=["    if pg_catalog.to_regprocedure('public.daily_case_reveal(text)') is null then",
+               "        raise exception 'Install the case reveal migration before loading explanations';",
+               "    end if;"]
+if args.release_free:
+    commands.append(f"""
+    if date {q(args.first_day.isoformat())} <= (statement_timestamp() at time zone 'Europe/London')::date then
+        raise exception 'Case release plan is no longer scheduled in the future';
+    end if;""")
+commands+=["end", "$$;"]
 for i,pack in enumerate(args.packs):
     day=(args.first_day+timedelta(days=i)).isoformat()
     cases=json.loads(pack.read_text())
@@ -59,7 +85,23 @@ for i,pack in enumerate(args.packs):
         status='published' if release else 'draft'
         cols=[q(case), f'date {q(day)}', q(c['difficulty']), q(c['title']),j(c['briefing']),j(c['suspects']),j(c['evidence']),q(status),at]
         commands.append("insert into public.daily_cases(id,case_date,difficulty,title,briefing,suspects,evidence,status,published_at) values ("+",".join(cols)+");")
-        priv=[q(case),q(sol['culprit_id']),j(correct),j(links),j(dict(hints=sol['hints'],supporting_evidence=correct))]
-        commands.append("insert into public.case_solutions(case_id,culprit_id,correct_deductions,correct_connections,scoring_rules) values ("+",".join(priv)+");")
+        rules=dict(hints=sol['hints'],supporting_evidence=correct)
+        reveal=sol.get('explanation')
+        need(reveal is not None or not args.require_explanations,'Missing private case explanation')
+        if reveal is not None:
+            need(isinstance(reveal,dict) and set(reveal)=={'clues','deduction','red_herring'},'Invalid private case explanation')
+            pair=reveal['clues']
+            need(isinstance(pair,list) and len(pair)==2 and all(isinstance(x,str) and x in evidence for x in pair) and pair[0]!=pair[1],'Explanation must reference two different evidence entries')
+            for field,limit in [('deduction',800),('red_herring',500)]:
+                need(isinstance(reveal[field],str) and 0<len(reveal[field].strip())<=limit,'Invalid private explanation text')
+            rules['explanation']=reveal
+        names=['case_id','culprit_id']
+        priv=[q(case),q(sol['culprit_id'])]
+        if legacy:
+            names.append('correct_deductions')
+            priv.append(j(correct))
+        names+=['correct_connections','scoring_rules']
+        priv+=[j(links),j(rules)]
+        commands.append("insert into public.case_solutions("+",".join(names)+") values ("+",".join(priv)+");")
 commands.append("commit;")
 print("\n".join(commands))
