@@ -78,7 +78,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <main>
 <section id="home">
  <div class="eyebrow">Your daily investigations</div>
- <h1>Every clue tells a story.</h1>
+ <h1 id="homeTitle" tabindex="-1">Every clue tells a story.</h1>
  <p>Inspect the evidence, connect the clues and make your accusation. Your first scored attempt is the one that counts.</p>
 
  <section class="panel" id="rankedCases" aria-labelledby="todayTitle">
@@ -153,7 +153,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 
  <div style="margin-top:25px">
   <div class="eyebrow">Case briefing</div>
-  <h1 id="caseTitle">The investigation</h1>
+  <h1 id="caseTitle" tabindex="-1">The investigation</h1>
   <div class="panel">
    <p id="briefing"></p>
    <div class="notice" id="caseNotice">Preview investigation. This is demonstration content, not one of the final daily mysteries.</div>
@@ -301,12 +301,14 @@ function startCase(level){
  document.getElementById("accusationNotice").textContent=rankedMode?"Review your accusation before submitting. Your first score is final for the leaderboard.":"This preview does not submit or score a real attempt.";
  renderAll();
  showTab("evidence");
+ document.getElementById("caseTitle").focus({preventScroll:true});
  window.scrollTo(0,0);
 }
 
 function goHome(){
  document.getElementById("game").classList.add("hidden");
  document.getElementById("home").classList.remove("hidden");
+ document.getElementById("homeTitle").focus({preventScroll:true});
  window.scrollTo(0,0);
 }
 
@@ -344,8 +346,23 @@ function renderAll(){
  document.getElementById("progressLabel").textContent=collected.length+" clues collected";
 }
 
+// List rendering replaces buttons. Keep focus on the same item, not on the document.
+function keepItemFocus(list){
+ const button=document.activeElement;
+ if(!list.contains(button)||!button.dataset.focusKey)return ()=>{};
+ const {focusKey,focusFallback}=button.dataset;
+ return ()=>{
+  const options=[...list.querySelectorAll("button[data-focus-key]:not(:disabled)")];
+  const next=options.find(item=>item.dataset.focusKey===focusKey)
+     ||options.find(item=>item.dataset.focusKey===focusFallback)
+     ||list.closest('[role="tabpanel"]');
+  next?.focus({preventScroll:true});
+ };
+}
+
 function renderEvidence(){
  const el=document.getElementById("evidenceList");
+ const restoreFocus=keepItemFocus(el);
  el.innerHTML="";
  caseView.evidence.forEach(item=>{
   const isInspected=inspected.includes(item.id);
@@ -355,12 +372,13 @@ function renderEvidence(){
   div.innerHTML=`<div class="topline"><h3>${escapeHtml(item.name)}</h3><span class="pill">${isCollected?"COLLECTED":isInspected?"INSPECTED":"UNINSPECTED"}</span></div>
   ${isInspected?`<p>${escapeHtml(item.description)}</p>`:`<p class="muted">File not yet inspected.</p>`}
   <div class="item-actions">
-   <button class="secondary small" onclick="inspectEvidence('${item.id}')">${isInspected?"Review file":"Inspect evidence"}</button>
-   <button class="primary small" onclick="collectEvidence('${item.id}')" ${!isInspected||isCollected?"disabled":""}>Collect</button>
-   ${isCollected?`<button class="danger small" onclick="removeEvidence('${item.id}')">Remove from board</button>`:""}
+   <button class="secondary small" data-focus-key="inspect-${item.id}" onclick="inspectEvidence('${item.id}')">${isInspected?"Review file":"Inspect evidence"}</button>
+   <button class="primary small" data-focus-key="collect-${item.id}" data-focus-fallback="inspect-${item.id}" onclick="collectEvidence('${item.id}')" ${!isInspected||isCollected?"disabled":""}>Collect</button>
+   ${isCollected?`<button class="danger small" data-focus-key="remove-${item.id}" data-focus-fallback="collect-${item.id}" onclick="removeEvidence('${item.id}')">Remove from board</button>`:""}
   </div>`;
   el.appendChild(div);
  });
+ restoreFocus();
 }
 
 function inspectEvidence(id){
@@ -382,6 +400,7 @@ function removeEvidence(id){
 
 function renderSuspects(){
  const el=document.getElementById("suspectList");
+ const restoreFocus=keepItemFocus(el);
  el.innerHTML="";
  caseView.suspects.forEach(person=>{
   const isOut=eliminated.includes(person.id);
@@ -389,9 +408,10 @@ function renderSuspects(){
   div.className="item";
   div.innerHTML=`<div class="topline"><h3>${escapeHtml(person.name)}</h3><span class="pill">${isOut?"ELIMINATED":"UNDER INVESTIGATION"}</span></div>
   <p><strong>${escapeHtml(person.role)}</strong></p><p>${escapeHtml(person.description)}</p>
-  <button class="${isOut?"secondary":"danger"} small" onclick="toggleElimination('${person.id}')">${isOut?"Restore suspect":"Eliminate suspect"}</button>`;
+  <button class="${isOut?"secondary":"danger"} small" data-focus-key="eliminate-${person.id}" onclick="toggleElimination('${person.id}')">${isOut?"Restore suspect":"Eliminate suspect"}</button>`;
   el.appendChild(div);
  });
+ restoreFocus();
 }
 
 function toggleElimination(id){
@@ -404,6 +424,7 @@ function toggleElimination(id){
 
 function renderBoard(){
  const el=document.getElementById("boardList");
+ const restoreFocus=keepItemFocus(el);
  el.innerHTML="";
  const button=document.getElementById("connectButton");
  collected.forEach(id=>{
@@ -413,11 +434,14 @@ function renderBoard(){
   div.className="item";
   div.innerHTML=`<div class="topline"><h3>${escapeHtml(item.name)}</h3><span class="pill">${isSelected?"SELECTED":"ON BOARD"}</span></div>
   <p>${escapeHtml(item.description)}</p>
-  <button class="secondary small" onclick="toggleSelection('${id}')">${isSelected?"Deselect":"Select for connection"}</button>`;
+  <button class="secondary small" data-focus-key="select-${id}" onclick="toggleSelection('${id}')">${isSelected?"Deselect":"Select for connection"}</button>`;
   el.appendChild(div);
  });
  if(!collected.length)el.innerHTML='<p class="muted">You have not collected any evidence yet. Inspect and collect files first.</p>';
+ const hadConnectFocus=document.activeElement===button;
  button.disabled=selected.length!==2;
+ if(hadConnectFocus&&button.disabled)document.getElementById("board").focus({preventScroll:true});
+ restoreFocus();
  const list=document.getElementById("connectionsList");
  list.innerHTML="";
  if(!connections.length)list.innerHTML='<p class="muted">No connections recorded yet.</p>';

@@ -97,7 +97,49 @@ const session={user:{id:"test-user",email:"detective@example.test"}};
   await d.page.keyboard.press("Home");
   await d.page.keyboard.press("Space");
   assert.equal(await evidence.getAttribute("aria-selected"),"true");
-  assert.deepEqual([a,b,c,d].flatMap(x=>x.errors),[]);
-  console.log("PASS mobile Chromium: progress save, second browser restore, hint order, accusation preview and elimination, case isolation, failed load protection, guest access.");
+  const keyboard=await open(false,320);
+  const k=keyboard.page;
+  async function active(target){
+   assert.equal(await target.evaluate(el=>el===document.activeElement),true);
+  }
+  await k.getByRole("button",{name:"Play the practice case"}).press("Enter");
+  await k.locator("#game").waitFor();
+  await active(k.locator("#caseTitle"));
+  const files=k.locator("#evidenceList .item");
+  async function inspect(i){
+   const folder=files.nth(i);
+   await folder.getByRole("button",{name:"Inspect evidence"}).press("Enter");
+   await active(folder.getByRole("button",{name:"Review file"}));
+   await k.keyboard.press("Tab");
+   await active(folder.getByRole("button",{name:"Collect",exact:true}));
+   await k.keyboard.press("Space");
+   await active(folder.getByRole("button",{name:"Review file"}));
+  }
+  await inspect(0);
+  const first=files.first();
+  await first.getByRole("button",{name:"Remove from board"}).press("Enter");
+  await active(first.getByRole("button",{name:"Collect",exact:true}));
+  await k.keyboard.press("Enter");
+  await inspect(1);
+  await k.getByRole("tab",{name:"Suspects",exact:true}).press("Enter");
+  const suspect=k.locator("#suspectList .item").first();
+  await suspect.getByRole("button",{name:"Eliminate suspect"}).press("Space");
+  await active(suspect.getByRole("button",{name:"Restore suspect"}));
+  await k.keyboard.press("Enter");
+  await active(suspect.getByRole("button",{name:"Eliminate suspect"}));
+  await k.getByRole("tab",{name:"Board",exact:true}).press("Enter");
+  const boardFiles=k.locator("#boardList .item");
+  for(let i=0;i<2;i++){
+   await boardFiles.nth(i).getByRole("button",{name:"Select for connection"}).press("Enter");
+   await active(boardFiles.nth(i).getByRole("button",{name:"Deselect",exact:true}));
+  }
+  await k.locator("#connectButton").press("Enter");
+  await active(k.getByRole("tabpanel",{name:"Board",exact:true}));
+  assert.match(await k.locator("#connectionMessage").innerText(),/Connection recorded/);
+  await k.getByRole("button",{name:/All cases/}).press("Enter");
+  await k.locator("#home").waitFor();
+  await active(k.locator("#homeTitle"));
+  assert.deepEqual([a,b,c,d,keyboard].flatMap(x=>x.errors),[]);
+  console.log("PASS mobile Chromium: progress save, second browser restore, hint order, accusation preview and elimination, case isolation, failed load protection, guest access, and keyboard focus through clue collection, suspect elimination, connecting evidence and returning home.");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
