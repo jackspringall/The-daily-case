@@ -68,6 +68,8 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
  .grid-two{grid-template-columns:1fr 1fr}
 }
 </style>
+<meta name="robots" content="noindex, nofollow">
+<style>#account-signup,#account-reset,#account-resend{display:none!important}</style>
 </head>
 <body>
 <header>
@@ -109,7 +111,16 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   </ul>
  </section>
 
- 
+ <section class="panel" id="billingTestPanel" hidden>
+  <div class="eyebrow">Test mode</div>
+  <h2>Upgrade to Premium</h2>
+  <p>Sandbox preview. Sign in with a test account and never enter real payment details.</p>
+  <p>Play Master Detective, skip ads and unlock the full case archive. This checkout is for testing only and won’t charge you.</p>
+  <p id="billingTestStatus" role="status">Checking test access…</p>
+  <button id="billingTestCheckout" class="primary" type="button" disabled>Upgrade to Premium</button>
+  <button id="billingTestPortal" class="secondary" type="button" disabled>Manage subscription</button>
+  <button id="billingTestRefresh" class="secondary" type="button" disabled>Check access</button>
+ </section>
  <section class="panel" id="archivePanel" hidden>
   <div class="eyebrow">Premium</div>
   <h2>Case archive</h2>
@@ -545,6 +556,7 @@ function previewAccusation(){
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const DAILY_CASE_TEST_ORIGIN = "https://stg-billing-sandbox.the-daily-case.pages.dev";
 // This integration checkout is for staging. Build with an explicit test backend.
 const SUPABASE_URL = "https://datqmldmjsrkybzowcpt.supabase.co";
 const SUPABASE_KEY = "sb_publishable_LUCyu6C3bvmuCxe6lqlaHg_DaABCQWB";
@@ -1388,6 +1400,6 @@ if (SUPABASE_KEY !== "unconfigured") {
 })();
 </script>
 
-
+<script src="./billing-preview.js" defer></script>
 </body>
 </html>
