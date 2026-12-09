@@ -47,3 +47,7 @@ Layer premium-archive.sql after the beta schema once Premium is in scope. Todayâ
 Apply case-reveal.sql after premium-archive.sql and before deploying a frontend with the reveal panel. Generate release seeds with `--require-explanations`. In each private solution, add an `explanation` with two distinct evidence IDs in `clues`, a short `deduction` connecting the evidence, and a `red_herring` that explains why the tempting alternative does not fit. Never include explanations in public case data, static assets or diagnostics.
 
 The result always keeps its original score. A verified first submission opens the reveal, whereas a reopened case keeps it collapsed to avoid spoiling practice. Test an unsubmitted attempt, a different signed-in player, a finished case, replay and expired archive access. Use synthetic cases on hosted staging.
+
+## Daily streaks
+
+Apply `streaks.sql` after `premium-archive.sql`. A ranked first completion credits the case's London release date. Complete any one daily case to count that day; multiple difficulties, replays and archive attempts do not add days. The current streak is still active if yesterday was the latest completed day. The longest streak is private on the player's profile; it does not affect leaderboard ranking.

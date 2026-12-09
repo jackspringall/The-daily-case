@@ -2,10 +2,12 @@
   "name": "the-daily-case",
   "version": "0.0.0",
   "private": true,
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "test": "node tests/free-preview-build.cjs && node tests/free-preview-verify.mjs && node tests/auth-email-policy.mjs && node tests/queue-plan.cjs && node tests/premium-db.cjs && node tests/rewarded-ad-grants.cjs && node tests/stripe-checkout.mjs && node tests/stripe-portal.mjs && node tests/stripe-webhook.mjs",
-    "test:browser": "node tests/demo-browser.cjs && node tests/billing-preview.cjs && node tests/rewarded-browser.cjs",
+    "test": "node tests/free-preview-build.cjs && node tests/free-preview-verify.mjs && node tests/auth-email-policy.mjs && node tests/queue-plan.cjs && node tests/premium-db.cjs && node tests/rewarded-ad-grants.cjs && node tests/stripe-checkout.mjs && node tests/stripe-portal.mjs && node tests/stripe-webhook.mjs && node tests/streaks-db.cjs",
+    "test:browser": "node tests/demo-browser.cjs && node tests/billing-preview.cjs && node tests/rewarded-browser.cjs && node tests/share-browser.cjs",
     "test:auth": "node tests/auth/browser.mjs"
   },
   "devDependencies": {

@@ -246,7 +246,7 @@ try {
  if(process.env.PG_CLIENT_DIR){
   await recovered.getByRole("button",{name:"Review accusation"}).click();
   await recovered.getByRole("button",{name:"Submit final accusation"}).click();
-  await checkText(recovered,"#game p[role=status]","Ranked attempt closed");
+  await checkText(recovered,"#game > p[role=status]","Ranked attempt closed");
  }
  assert.equal(await recovered.locator("#archivePanel").isVisible(),false);
  await sql.query(`insert into daily_case_internal.master_entitlements
@@ -260,13 +260,13 @@ try {
  const rankedBefore=await recovered.evaluate(async()=>(await window.db.rpc("daily_case_ranked_profile")).data);
  await recovered.getByRole("button",{name:/Rookie: Archive sample 1 \(/}).click();
  await checkText(recovered,"#caseNotice","Your score is private");
- await checkText(recovered,"#game p[role=status]","Progress will save");
+ await checkText(recovered,"#game > p[role=status]","Progress will save");
  await recovered.getByRole("button",{name:"Inspect evidence"}).first().click();
  await recovered.getByRole("button",{name:"Collect",exact:true}).first().click();
  await recovered.getByRole("tab",{name:"Accusation"}).click();
  await recovered.locator("#accused").selectOption("suspect-one");
  await recovered.locator("#supportingEvidence").selectOption("clue-first");
- await checkText(recovered,"#game p[role=status]","Progress saved");
+ await checkText(recovered,"#game > p[role=status]","Progress saved");
  const reveal=async(page,id)=>await page.evaluate(async p_case_id=>{
    const {data,error}=await window.db.rpc("daily_case_reveal",{p_case_id});
    return {data,error:!!error};
@@ -276,7 +276,7 @@ try {
  await recovered.getByRole("button",{name:"Review accusation"}).click();
  assert.equal(await recovered.locator("#caseReveal").isVisible(),false);
  await recovered.getByRole("button",{name:"Submit final accusation"}).click();
- await checkText(recovered,"#game p[role=status]","Archive case closed");
+ await checkText(recovered,"#game > p[role=status]","Archive case closed");
  await checkText(recovered,"#caseRevealBody","Culprit: Test One");
  assert.equal(await recovered.locator("#caseReveal").getAttribute("open"),"");
  assert.deepEqual(await recovered.locator("#caseRevealBody li").allTextContents(),["Second sample clue","First sample clue"]);
@@ -295,7 +295,7 @@ try {
  await checkText(recovered,"#caseRevealBody","Culprit: Test One");
  await recovered.getByRole("button",{name:/All cases/}).click();
  await recovered.getByRole("button",{name:/Master Detective: Archive sample 2 \(/}).click();
- await checkText(recovered,"#game p[role=status]","Progress will save");
+ await checkText(recovered,"#game > p[role=status]","Progress will save");
  await recovered.getByRole("tab",{name:"Hints"}).click();
  await recovered.getByRole("button",{name:"Reveal hint"}).first().click();
  await checkText(recovered,"#hintStatus","1 of 3");
