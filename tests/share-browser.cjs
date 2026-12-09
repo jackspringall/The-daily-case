@@ -7,7 +7,7 @@ const html=fs.readFileSync(new URL("../index.html","file://"+__filename),"utf8")
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true});
  try{
-  async function open({account=true,accept=true,rollover=false,path="/"}={}){
+  async function open({account=true,accept=true,rollover=false,noRookie=false,path="/"}={}){
    const page=await b.newPage({viewport:{width:375,height:820},isMobile:true});
    const captures=[];
    const browserErrors=[];
@@ -20,7 +20,7 @@ const html=fs.readFileSync(new URL("../index.html","file://"+__filename),"utf8")
    });
    const wanted=rollover?{...row,id:"today-rookie",case_date:"2026-12-10",title:"The Next Case"}:row;
    const result={accepted:accept,locked:true,score:42,breakdown:{accuracy:20,elimination:8,hint_independence:9,speed:5}};
-   const sdk=`window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:${account?'({user:{id:"private-user",email:"private@example.test"}})':"null"}}}),onAuthStateChange(){}},from:()=>({select(){return this},eq(){return this},maybeSingle(){return {data:null}}}),rpc:(name,p)=>{if(name==="daily_case_releases")return {data:[${JSON.stringify(wanted)}]};if(name==="daily_case_play"){if(p.p_action==="submit"||!${accept})return {data:${JSON.stringify(result)}};return {data:{locked:false,hints:[]}};}if(name==="daily_case_ranked_profile")return {data:{completed:4,points:120,perfect:0,best:42,streak:1,longest_streak:3,opt_in:false}};if(name==="daily_case_save_versioned")return {data:{saved:true,revision:1}};return {data:[]};}})};`;
+   const sdk=`window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:${account?'({user:{id:"private-user",email:"private@example.test"}})':"null"}}}),onAuthStateChange(){}},from:()=>({select(){return this},eq(){return this},maybeSingle(){return {data:null}}}),rpc:(name,p)=>{if(name==="daily_case_releases")return {data:${JSON.stringify(noRookie?[]:[wanted])}};if(name==="daily_case_play"){if(p.p_action==="submit"||!${accept})return {data:${JSON.stringify(result)}};return {data:{locked:false,hints:[]}};}if(name==="daily_case_ranked_profile")return {data:{completed:4,points:120,perfect:0,best:42,streak:1,longest_streak:3,opt_in:false}};if(name==="daily_case_save_versioned")return {data:{saved:true,revision:1}};return {data:[]};}})};`;
    await page.route("**/*",route=>route.request().resourceType()==="document"&&route.request().url().startsWith(origin+"/")?route.fulfill({contentType:"text/html",body:html}):route.request().url().endsWith("/supabase-js@2")?route.fulfill({contentType:"text/javascript",body:sdk}):route.abort());
    await page.goto(origin+path);
    return {page,captures,browserErrors};
@@ -58,11 +58,16 @@ const html=fs.readFileSync(new URL("../index.html","file://"+__filename),"utf8")
   await next.page.getByRole("button",{name:"Play the practice case"}).click();
   await next.page.getByText("PRACTICE · UNRANKED",{exact:true}).waitFor();
   assert.equal(await next.page.getByRole("button",{name:"Copy challenge"}).count(),0);
+
+  const noRookie=await open({account:false,noRookie:true,path:u.pathname+u.search});
+  await noRookie.page.getByText(/No Rookie case is open today/).waitFor();
+  assert.doesNotMatch(await noRookie.page.locator("#shareInviteText").innerText(),/below/);
+  assert.equal(await noRookie.page.getByRole("link",{name:"Try guest practice instead"}).isVisible(),true);
   const replay=await open({accept:false});
   await replay.page.getByRole("button",{name:"Rookie: The Blank Key"}).click();
   await replay.page.getByText(/Replay is unranked/).waitFor();
   assert.equal(await replay.page.getByRole("button",{name:"Copy challenge"}).count(),0);
-  assert.deepEqual([a,same,next,replay].flatMap(x=>x.browserErrors),[]);
+  assert.deepEqual([a,same,next,noRookie,replay].flatMap(x=>x.browserErrors),[]);
   console.log("PASS first-score share, copy and native controls, no spoilers or identities, sign-in and expiry fallback, practice and replay excluded");
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

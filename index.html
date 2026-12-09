@@ -860,7 +860,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     button.onclick=same?()=>void startCase("rookie",same):null;
     const date=formatCaseDate(inviteDate);
     message.textContent=same?"You’ve been challenged to the Rookie case from "+date+". Sign in to play for a ranked score."
-      :cases?"The invited Rookie case from "+date+" isn’t open for daily play. Try today’s Rookie below or play the guest practice case."
+      :cases?"The invited Rookie case from "+date+" isn’t open for daily play. "+(cases.some(row=>!row.resuming&&row.difficulty==="rookie")?"Try today’s Rookie below or play the guest practice case.":"No Rookie case is open today. You can still try guest practice.")
       :"Couldn’t check the invited case right now. You can still try guest practice.";
   }
 
