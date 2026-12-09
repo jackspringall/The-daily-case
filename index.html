@@ -85,6 +85,11 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div class="eyebrow">Ranked cases · New at UK midnight</div>
   <h2 id="todayTitle">Today’s investigations</h2>
   <p id="catalogueStatus" role="status">Checking today’s cases…</p>
+  <div id="shareInvite" class="notice" hidden>
+   <p id="shareInviteText" role="status"></p>
+   <button id="shareInvitePlay" class="secondary" type="button" hidden>Open the Rookie case</button>
+   <a href="#practicePanel">Try guest practice instead</a>
+  </div>
   <div id="rankedList" class="case-grid"></div>
   <div id="resumableCases"></div>
  </section>
@@ -228,6 +233,13 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <button class="primary" style="margin-top:15px" id="reviewAccusation" onclick="previewAccusation()">Review accusation</button>
   <div id="accusationResult" aria-live="polite"></div>
   <div id="officialResult" role="status"></div>
+  <div id="scoreShare" class="notice" hidden>
+   <p>Challenge a friend without giving away the solution.</p>
+   <button id="shareScore" class="secondary" type="button" hidden>Share score</button>
+   <button id="copyScore" class="secondary" type="button">Copy challenge</button>
+   <p id="scoreShareStatus" role="status"></p>
+   <textarea id="scoreShareManual" aria-label="Challenge text to copy" rows="3" readonly hidden></textarea>
+  </div>
   <details id="caseReveal" class="item" hidden>
    <summary>How the case was solved</summary>
    <div id="caseRevealBody" aria-live="polite"></div>
@@ -287,6 +299,7 @@ function startCase(level){
  renderHints();
  document.getElementById("accusationResult").innerHTML="";
  document.getElementById("officialResult").textContent="";
+ document.getElementById("scoreShare").hidden=true;
  document.getElementById("caseReveal").hidden=true;
  document.getElementById("caseReveal").open=false;
  document.getElementById("caseRevealBody").replaceChildren();
@@ -781,8 +794,11 @@ if (SUPABASE_KEY !== "unconfigured") {
     $("profileStatus").textContent="";
     $("rankingControls").hidden=false;
     $("rankingStats").replaceChildren();
-    for(const [label,value] of [["Cases completed",data.completed],["Total points",data.points],
-      ["Perfect scores",data.perfect],["Personal best",data.best==null?"—":data.best+"/50"],["Current streak",data.streak+" days"]]){
+    const days=n=>n+(n===1?" day":" days");
+    const stats=[["Cases completed",data.completed],["Total points",data.points],
+      ["Perfect scores",data.perfect],["Personal best",data.best==null?"—":data.best+"/50"],["Current streak",days(data.streak)]];
+    if(Number.isInteger(data.longest_streak))stats.push(["Longest streak",days(data.longest_streak)]);
+    for(const [label,value] of stats){
       const stat=document.createElement("div");stat.className="stat";stat.textContent=label;
       const number=document.createElement("strong");number.textContent=value;stat.appendChild(number);
       $("rankingStats").appendChild(stat);
@@ -819,8 +835,29 @@ if (SUPABASE_KEY !== "unconfigured") {
     typeof row.briefing==="string"&&difficulties.has(row.difficulty)&&
     validRows(row.evidence,["name","description"])&&validRows(row.suspects,["name","description","role"]);
 
+  const publicCaseDate=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+  const publicCaseId=value=>typeof value==="string"&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(value);
+  const inviteQuery=new URLSearchParams(location.search);
+  const inviteId=inviteQuery.get("rookie");
+  const inviteDate=inviteQuery.get("date");
+  const formatCaseDate=date=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));
+  const validInviteDate=date=>publicCaseDate(date)&&Number.isFinite(Date.parse(date+"T12:00:00Z"))&&new Date(date+"T12:00:00Z").toISOString().slice(0,10)===date;
+  function showInvite(cases){
+    if(!publicCaseId(inviteId)||!validInviteDate(inviteDate))return;
+    const panel=$("shareInvite"),message=$("shareInviteText"),button=$("shareInvitePlay");
+    panel.hidden=false;
+    const same=cases?.find(row=>!row.resuming&&row.difficulty==="rookie"&&row.id===inviteId&&row.case_date===inviteDate);
+    button.hidden=!same;
+    button.onclick=same?()=>void startCase("rookie",same):null;
+    const date=formatCaseDate(inviteDate);
+    message.textContent=same?"You’ve been challenged to the Rookie case from "+date+". Sign in to play for a ranked score."
+      :cases?"The invited Rookie case from "+date+" isn’t open for daily play. Try today’s Rookie below or play the guest practice case."
+      :"Couldn’t check the invited case right now. You can still try guest practice.";
+  }
+
   async function loadCatalogue(){
     if(!window.db){
+      showInvite(null);
       catalogueStatus.textContent="Ranked cases aren’t available right now. You can still play the practice case.";
       return;
     }
@@ -831,10 +868,12 @@ if (SUPABASE_KEY !== "unconfigured") {
       if(error||!Array.isArray(data)){
         document.getElementById("rankedCases").hidden=false;
         catalogueSignature=null;
+        showInvite(null);
         catalogueStatus.textContent="Couldn’t check today’s cases. You can still play the practice case.";
         return;
       }
       const cases=data.filter(validCase);
+      showInvite(cases);
       const signature=JSON.stringify(cases);
       if(signature===catalogueSignature) return;
       catalogueSignature=signature;
@@ -870,6 +909,7 @@ if (SUPABASE_KEY !== "unconfigured") {
       if(token===catalogueToken){
         document.getElementById("rankedCases").hidden=false;
         catalogueSignature=null;
+        showInvite(null);
         catalogueStatus.textContent="Couldn’t check today’s cases. You can still play the practice case.";
       }
     }
@@ -965,7 +1005,32 @@ if (SUPABASE_KEY !== "unconfigured") {
     if(!result||!Number.isInteger(result.score)||!result.breakdown) return;
     const b=result.breakdown;
     officialResult.textContent=(result.accepted?"First result saved: ":"Your first result stays locked: ")+result.score+"/50. Accuracy "+b.accuracy+"/20, elimination "+b.elimination+"/10, hint independence "+b.hint_independence+"/10, speed "+b.speed+"/10.";
+    prepareScoreShare(active,result);
     void loadCaseReveal(active,result.accepted===true);
+  }
+  function prepareScoreShare(run,result){
+    const panel=$("scoreShare"),share=$("shareScore"),copy=$("copyScore"),feedback=$("scoreShareStatus"),manual=$("scoreShareManual");
+    panel.hidden=true;share.onclick=null;copy.onclick=null;feedback.textContent="";manual.value="";manual.hidden=true;
+    if(!run?.ranked||run.archive||run.difficulty!=="rookie"||result.accepted!==true||result.locked!==true||
+       !validInviteDate(run.caseDate)||!publicCaseId(run.caseId)||result.score<0||result.score>50)return;
+    const link=new URL("/",location.origin);
+    link.searchParams.set("rookie",run.caseId);link.searchParams.set("date",run.caseDate);
+    const text="I scored "+result.score+"/50 on The Daily Case Rookie mystery for "+formatCaseDate(run.caseDate)+". Can you beat my score?";
+    const data={title:"The Daily Case",text,url:link.href};
+    const plain=text+"\n"+link.href;
+    share.hidden=typeof navigator.share!=="function"||(typeof navigator.canShare==="function"&&!navigator.canShare(data));
+    const showManual=()=>{if(active!==run)return;manual.value=plain;manual.hidden=false;manual.focus();manual.select();feedback.textContent="Select and copy the challenge text.";};
+    share.onclick=async()=>{
+      if(active!==run)return;
+      try{await navigator.share(data);}
+      catch(error){if(active===run&&error?.name!=="AbortError")feedback.textContent="Couldn’t open sharing. Try Copy challenge.";}
+    };
+    copy.onclick=async()=>{
+      if(active!==run)return;
+      try{await navigator.clipboard.writeText(plain);if(active===run)feedback.textContent="Challenge copied.";}
+      catch{showManual();}
+    };
+    panel.hidden=false;
   }
   const idList=(value,allowed)=>[...new Set(Array.isArray(value) ? value.filter(id=>allowed.has(id)) : [])];
   const game=document.getElementById("game");
@@ -1140,7 +1205,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     await flush();
     if(requested!==selection||active!==leaving||leaving?.dirty) return;
     const ticket=++generation;
-    const run={caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false,revision:0,conflict:null};
+    const run={difficulty:level,caseDate:row?.case_date,caseId:row?.id||"demo-museum-ledger-"+level,userId:null,ready:false,dirty:false,ranked:!!row,locked:false,revision:0,conflict:null};
     active=run;
     rankedMode=!!row;
     caseView=row?{...row,hints:[]}:demoCase;
