@@ -40,7 +40,7 @@ Before opening registration, verify from a separate browser: create an account w
 
 ## Premium case archive
 
-Layer premium-archive.sql after the beta schema once Premium is in scope. Today’s Rookie and Investigator stay free. Current members can open any previously released case (all difficulties) with no play-count quota. Scores from cases started in the archive stay private and do not change rankings or streaks. A daily case started during its release day can still be finished after midnight with its existing ranked rules. Expiry prevents opening or playing new archive sessions but does not erase progress or scores.
+Layer premium-archive.sql after the beta schema once Premium is in scope. This ads-off rehearsal keeps today’s Rookie and Investigator free. The agreed launch flow instead makes Rookie free immediately, lets free players optionally watch a verified rewarded ad for that day’s Investigator, and gives Premium players ad-free access. Current members can open any previously released case (all difficulties) with no play-count quota. Scores from cases started in the archive stay private and do not change rankings or streaks. A daily case started during its release day can still be finished after midnight with its existing ranked rules. Expiry prevents opening or playing new archive sessions but does not erase progress or scores.
 
 ## Post-submit case explanations
 
@@ -51,3 +51,13 @@ The result always keeps its original score. A verified first submission opens th
 ## Daily streaks
 
 Apply `streaks.sql` after `premium-archive.sql`. A ranked first completion credits the case's London release date. Complete any one daily case to count that day; multiple difficulties, replays and archive attempts do not add days. The current streak is still active if yesterday was the latest completed day. The longest streak is private on the player's profile; it does not affect leaderboard ranking.
+
+## Production go/no-go
+
+The public demo is not the tested game. Do not publish the staging preview or copy staging configuration, synthetic records, or test credentials to production.
+
+- **Database:** Verify the production layout before preparing the private case seed (`--solution-layout legacy` if that constraint is still present); do not drop the legacy column just to match staging. Reject unexpected schema changes. Record and rehearse recovery from a production-compatible backup. Verify `verify-free-beta.sql` after the reviewed migration and before enabling registration or publishing cases. It includes column permissions as well as whole-table permissions; **every row must pass**. Separately verify production has no `stripe-test-*` Edge Functions, test-only billing RPC, or simulated ad settings.
+- **Accounts:** Verify signup confirmation and password reset through the approved production sender from a controlled non-team inbox. Confirm the exact production return URL, mobile sign-in, second-device save/resume, and that the two test accounts cannot see each other’s saves.
+- **Gameplay:** Before promotion, verify distinct releases, ordered hints, first ranked score per case, private post-submit explanations, replays not updating rankings, London date rollover, and current/longest streaks. Seed private reviewed cases separately from the browser build.
+- **Payments and ads:** Verify hosted Stripe test Checkout, signed webhook, and end-of-period cancellation on the separate billing origin. Do not enable live billing before the price and payout account are approved and checked. Verify the real ad provider and consent path, including no-ad availability, closing an ad without reward, and verified completion unlocking only the intended case. Never substitute a simulated ad or test price in the production flow.
+- **Cutover:** Record exact release revisions and hosts. Check the intended production artifact against what Cloudflare serves, then run the mobile smoke tests again. If a gate fails, leave promotion off and use the recorded rollback plan; don’t silently open a half-configured feature.
