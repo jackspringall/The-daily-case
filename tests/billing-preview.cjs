@@ -58,7 +58,7 @@ const {spawnSync}=require("node:child_process");
      if(responseCode)return {error:{context:{status:responseCode}}};
      return {data:{url:destination}};
    });
-   await page.route("**/supabase-js@2",r=>r.fulfill({contentType:"application/javascript",body:sdk}));
+   await page.route("**/supabase-js@2.120.0",r=>r.fulfill({contentType:"application/javascript",body:sdk}));
    await page.route("**/billing-preview.js",r=>r.fulfill({contentType:"application/javascript",body:ui}));
    await page.route("https://billing.stripe.com/**",r=>r.fulfill({contentType:"text/html",body:"Fake portal response"}));
    await page.route("https://checkout.stripe.com/**",r=>r.fulfill({contentType:"text/html",body:"Fake checkout response"}));

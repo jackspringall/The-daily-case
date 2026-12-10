@@ -16,7 +16,7 @@ const session={user:{id:"test-user",email:"detective@example.test"}};
   await page.exposeFunction("testSession",()=>signedIn?session:null);
   await page.exposeFunction("testLoad",id=>id===failLoad?{error:{message:"Temporary load error"}}:{data:cases.has(id)?{progress:cases.get(id),save_revision:writes.filter(caseId=>caseId===id).length}:null});
   await page.exposeFunction("testWrite",(id,value)=>{writes.push(id);cases.set(id,value);return {data:{saved:true,revision:writes.filter(caseId=>caseId===id).length}};});
-  await page.route("**/supabase-js@2",route=>route.fulfill({contentType:"application/javascript",body:`
+  await page.route("**/supabase-js@2.120.0",route=>route.fulfill({contentType:"application/javascript",body:`
   window.supabase={createClient:()=>({
     auth:{getSession:async()=>({data:{session:await testSession()}}),onAuthStateChange:()=>{}},
     from:()=>{let id;return {select(){return this},eq(key,value){if(key==="case_id") id=value;return this},maybeSingle(){return testLoad(id)}}},

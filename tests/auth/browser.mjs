@@ -92,7 +92,7 @@ try {
  start(process.env.POSTGREST_BINARY,[],{PGRST_DB_URI:pgUrl("authenticator"),PGRST_DB_SCHEMAS:"public",PGRST_DB_ANON_ROLE:"anon",
     PGRST_JWT_SECRET:jwt,PGRST_SERVER_HOST:"127.0.0.1",PGRST_SERVER_PORT:String(port.rest)},"postgrest");
  await wait(async()=> (await fetch(local(port.rest)+"/daily_cases")).ok);
- const html=read(path.join(root,"index.html")).replace("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2","/supabase.js")
+ const html=read(path.join(root,"index.html")).replace("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0","/supabase.js")
   .replace(/const SUPABASE_URL = ".*?";/,'const SUPABASE_URL = "'+local(port.web)+'";')
   .replace(/const SUPABASE_KEY = ".*?";/,'const SUPABASE_KEY = "'+apiKey+'";');
  const libjs=read(path.join(root,"node_modules/@supabase/supabase-js/dist/umd/supabase.js"));

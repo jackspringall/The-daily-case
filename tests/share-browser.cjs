@@ -21,7 +21,7 @@ const html=fs.readFileSync(new URL("../index.html","file://"+__filename),"utf8")
    const wanted=rollover?{...row,id:"today-rookie",case_date:"2026-12-10",title:"The Next Case"}:row;
    const result={accepted:accept,locked:true,score:42,breakdown:{accuracy:20,elimination:8,hint_independence:9,speed:5}};
    const sdk=`window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:${account?'({user:{id:"private-user",email:"private@example.test"}})':"null"}}}),onAuthStateChange(){}},from:()=>({select(){return this},eq(){return this},maybeSingle(){return {data:null}}}),rpc:(name,p)=>{if(name==="daily_case_releases")return {data:${JSON.stringify(noRookie?[]:[wanted])}};if(name==="daily_case_play"){if(p.p_action==="submit"||!${accept})return {data:${JSON.stringify(result)}};return {data:{locked:false,hints:[]}};}if(name==="daily_case_ranked_profile")return {data:{completed:4,points:120,perfect:0,best:42,streak:1,longest_streak:3,opt_in:false}};if(name==="daily_case_save_versioned")return {data:{saved:true,revision:1}};return {data:[]};}})};`;
-   await page.route("**/*",route=>route.request().resourceType()==="document"&&route.request().url().startsWith(origin+"/")?route.fulfill({contentType:"text/html",body:html}):route.request().url().endsWith("/supabase-js@2")?route.fulfill({contentType:"text/javascript",body:sdk}):route.abort());
+   await page.route("**/*",route=>route.request().resourceType()==="document"&&route.request().url().startsWith(origin+"/")?route.fulfill({contentType:"text/html",body:html}):route.request().url().endsWith("/supabase-js@2.120.0")?route.fulfill({contentType:"text/javascript",body:sdk}):route.abort());
    await page.goto(origin+path);
    return {page,captures,browserErrors};
   }
