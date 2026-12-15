@@ -599,6 +599,8 @@ if (SUPABASE_KEY !== "unconfigured") {
   const password = document.getElementById("account-password");
   const reset=document.getElementById("account-reset");
   const signup=document.getElementById("account-signup");
+  const login=document.getElementById("account-login");
+  const logout=document.getElementById("account-logout");
   const resend=document.getElementById("account-resend");
   const accountRedirect=location.origin+"/";
   const confirmationStatus="If this address needs confirming, check your inbox for a confirmation link.";
@@ -665,20 +667,53 @@ if (SUPABASE_KEY !== "unconfigured") {
     }
   };
 
-  document.getElementById("account-login").onclick = async () => {
-    status.textContent = "Logging in...";
-    const {data,error} = await window.db.auth.signInWithPassword({
-      email: email.value.trim(),
-      password: password.value
-    });
-    if (error) status.textContent = error.message;
-    else showUser(data.user);
+  login.onclick=async()=>{
+    if(login.disabled)return;
+    const address=email.value.trim();
+    const secret=password.value;
+    if(!address||!email.checkValidity()){
+      status.textContent="Enter a valid email address.";
+      email.focus();return;
+    }
+    if(!secret){
+      status.textContent="Enter your password.";
+      password.focus();return;
+    }
+    login.disabled=true;
+    status.textContent="Logging in…";
+    try{
+      const {data,error}=await window.db.auth.signInWithPassword({email:address,password:secret});
+      if(error||!data?.user){
+        status.textContent=error?.code==="invalid_credentials"?
+          "That email or password didn’t match. You can try again or reset your password.":
+          error?.code==="email_not_confirmed"?
+          "Confirm your email before logging in.":
+          "Couldn’t log in right now. Please try again.";
+        resend.hidden=error?.code!=="email_not_confirmed";
+        return;
+      }
+      password.value="";
+      showUser(data.user);
+    }catch{
+      status.textContent="Couldn’t reach the account service. Please try again.";
+    }finally{
+      login.disabled=false;
+    }
   };
 
-  document.getElementById("account-logout").onclick = async () => {
-    const {error} = await window.db.auth.signOut();
-    if (error) status.textContent = error.message;
-    else showUser(null);
+  logout.onclick=async()=>{
+    if(logout.disabled)return;
+    logout.disabled=true;
+    try{
+      const {error}=await window.db.auth.signOut();
+      if(error)throw error;
+      password.value="";
+      showUser(null);
+    }catch{
+      status.textContent="Couldn’t log out right now. Please try again.";
+    }finally{
+      logout.disabled=false;
+    }
   };
 
   reset.onclick=async()=>{
@@ -736,10 +771,13 @@ if (SUPABASE_KEY !== "unconfigured") {
       showUser(session?.user??null);
     }
   });
-  window.db.auth.getSession().then(({data,error}) => {
-    if (error) status.textContent = error.message;
-    else showUser(data.session?.user || null);
-  });
+  const accountLoadFailed=()=>{
+    status.textContent="Couldn’t check your account. You can try logging in again.";
+  };
+  window.db.auth.getSession().then(({data,error})=>{
+    if(error)accountLoadFailed();
+    else showUser(data.session?.user||null);
+  }).catch(accountLoadFailed);
 })();
 </script>
 <script>
