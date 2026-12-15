@@ -137,7 +137,7 @@ try {
  const a=await newPage();await enter(a,email);await a.click("#account-signup");
  await checkText(a,"#account-status","check your inbox");
  await a.click("#account-login");
- await checkText(a,"#account-status","Email not confirmed");
+ await checkText(a,"#account-status","Confirm your email before logging in.");
  await sleep(1100);
  inbox.delete(email);
  await a.getByRole("button",{name:"Resend confirmation"}).click();
@@ -233,7 +233,7 @@ try {
  assert.equal(await recovered.locator("#account-recovery").isVisible(),false);
  await enter(recovered,email);
  await recovered.click("#account-login");
- await checkText(recovered,"#account-status","Invalid login credentials");
+ await checkText(recovered,"#account-status","That email or password didn’t match.");
  await recovered.fill("#account-password",newPassword);
  await recovered.click("#account-login");
  await checkText(recovered,"#account-status","Logged in as");
