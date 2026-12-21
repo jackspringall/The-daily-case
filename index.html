@@ -606,7 +606,20 @@ if (SUPABASE_KEY !== "unconfigured") {
   const confirmationStatus="If this address needs confirming, check your inbox for a confirmation link.";
   const recovery=document.getElementById("account-recovery");
   const newPassword=document.getElementById("account-new-password");
-  let recoveryOwner=null, changing=false;
+  let recoveryOwner=null, changing=false, accountBusy=false;
+  const connectionStatus="Couldn’t reach the account service. Please try again.";
+  const guestActions=[signup,login,reset,resend];
+  function lockGuestActions(){
+    if(accountBusy)return false;
+    accountBusy=true;
+    guestActions.forEach(button=>{button.disabled=true;});
+    return true;
+  }
+  function unlockGuestActions(){
+    accountBusy=false;
+    guestActions.forEach(button=>{button.disabled=false;});
+  }
+  const retryableTransport=error=>error?.name==="AuthRetryableFetchError"||[502,503,504].includes(error?.status);
 
   if (!window.db) {
     status.textContent = "Accounts are unavailable right now. You can still play the demo.";
@@ -630,45 +643,48 @@ if (SUPABASE_KEY !== "unconfigured") {
   }
 
   signup.onclick=async()=>{
+    if(accountBusy)return;
     const address=email.value.trim();
     if(!address||!email.checkValidity()||password.value.length<6){
       status.textContent="Enter an email and a password of at least 6 characters.";
       return;
     }
-    signup.disabled=true;
+    if(!lockGuestActions())return;
     status.textContent="Creating account…";
     try{
       const {data,error}=await window.db.auth.signUp({
         email:address,password:password.value,options:{emailRedirectTo:accountRedirect}
       });
       if(error){
-        status.textContent=["over_email_send_rate_limit","over_request_rate_limit"].includes(error.code)?
+        status.textContent=retryableTransport(error)?connectionStatus:
+          ["over_email_send_rate_limit","over_request_rate_limit"].includes(error.code)?
           "Too many requests. Wait a little before trying again.":
           "Couldn’t create an account right now. Check your details and try again.";
       }else if(data.session){showUser(data.user);}
       else{status.textContent=confirmationStatus;resend.hidden=false;}
-    }catch{status.textContent="Couldn’t reach the account service. Please try again.";}
-    finally{signup.disabled=false;}
+    }catch{status.textContent=connectionStatus;}
+    finally{unlockGuestActions();}
   };
 
   resend.onclick=async()=>{
+    if(accountBusy)return;
     const address=email.value.trim();
     if(!address||!email.checkValidity()){
       status.textContent="Enter the email address you used to sign up.";
       email.focus();return;
     }
-    resend.disabled=true;
+    if(!lockGuestActions())return;
+    status.textContent="Requesting a confirmation email…";
     try{
-      await window.db.auth.resend({type:"signup",email:address,options:{emailRedirectTo:accountRedirect}});
-    }catch{/* Keep the response the same for every address. */}
-    finally{
-      status.textContent=confirmationStatus;
-      resend.disabled=false;
-    }
+      const {error}=await window.db.auth.resend({type:"signup",email:address,options:{emailRedirectTo:accountRedirect}});
+      status.textContent=retryableTransport(error)?connectionStatus:confirmationStatus;
+    }catch{
+      status.textContent=connectionStatus;
+    }finally{unlockGuestActions();}
   };
 
   login.onclick=async()=>{
-    if(login.disabled)return;
+    if(accountBusy)return;
     const address=email.value.trim();
     const secret=password.value;
     if(!address||!email.checkValidity()){
@@ -679,7 +695,7 @@ if (SUPABASE_KEY !== "unconfigured") {
       status.textContent="Enter your password.";
       password.focus();return;
     }
-    login.disabled=true;
+    if(!lockGuestActions())return;
     status.textContent="Logging in…";
     try{
       const {data,error}=await window.db.auth.signInWithPassword({email:address,password:secret});
@@ -697,7 +713,7 @@ if (SUPABASE_KEY !== "unconfigured") {
     }catch{
       status.textContent="Couldn’t reach the account service. Please try again.";
     }finally{
-      login.disabled=false;
+      unlockGuestActions();
     }
   };
 
@@ -717,20 +733,20 @@ if (SUPABASE_KEY !== "unconfigured") {
   };
 
   reset.onclick=async()=>{
+    if(accountBusy)return;
     if(!email.value.trim()||!email.checkValidity()){
       status.textContent="Enter your email address to request a reset link.";
       email.focus();return;
     }
-    reset.disabled=true;
+    if(!lockGuestActions())return;
     const message="If that email has an account, a reset link will arrive shortly.";
+    status.textContent="Requesting a reset email…";
     try{
-      await window.db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:accountRedirect});
-      status.textContent=message;
+      const {error}=await window.db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:accountRedirect});
+      status.textContent=retryableTransport(error)?connectionStatus:message;
     }catch{
-      status.textContent=message;
-    }finally{
-      reset.disabled=false;
-    }
+      status.textContent=connectionStatus;
+    }finally{unlockGuestActions();}
   };
 
   recovery.onsubmit=async event=>{
@@ -746,7 +762,10 @@ if (SUPABASE_KEY !== "unconfigured") {
       const {error:updateError}=await window.db.auth.updateUser({password:newPassword.value});
       if(updateError){status.textContent="Couldn’t save that password. Try a different password or request another link.";return;}
       newPassword.value="";password.value="";recoveryOwner=null;
-      const {error:logoutError}=await window.db.auth.signOut({scope:"global"});
+      let logoutError;
+      try{
+        ({error:logoutError}=await window.db.auth.signOut({scope:"global"}));
+      }catch(error){logoutError=error;}
       if(logoutError){
         recovery.hidden=true;
         status.textContent="Password changed. Log out here and sign in again with your new password.";
