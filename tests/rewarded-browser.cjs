@@ -45,7 +45,9 @@ const url="https://rewarded.fixture";
        rpc:(name,args)=>rpcFixture(name.replace("daily_case_investigator_",""),args)};
       const provider={load:async()=>await adFixture("load")?{show:()=>adFixture("show"),dispose(){}}:null};
       const root=document.querySelector("#reward");
-      const ui=mountRewardedInvestigator({db,provider,root,onUnlocked:()=>adFixture("unlock"),pollMs:60,pollLimit:1});
+      // Keep the automatic timer out of this manual-check scenario: it could
+      // consume the verified reward just before Playwright clicks Check unlock.
+      const ui=mountRewardedInvestigator({db,provider,root,onUnlocked:()=>adFixture("unlock"),pollMs:60000,pollLimit:1});
       window.refreshReward=ui.refresh; void ui.refresh();
      </script>`});
   });
