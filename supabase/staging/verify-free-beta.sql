@@ -9,6 +9,16 @@ with expected_rls(table_name) as (
  ('authenticated','case_progress','TRUNCATE',false),('authenticated','case_attempts','SELECT',false),
  ('authenticated','case_sessions','SELECT',false),('authenticated','case_solutions','SELECT',false),
  ('authenticated','profiles','SELECT',false),('anon','daily_cases','UPDATE',false)
+), protected_columns(role_name,object_name,privilege_name) as (
+ select role_name,object_name,privilege_name
+ from (values ('anon'),('authenticated')) roles(role_name)
+ cross join (values ('case_solutions'),('case_attempts'),('case_sessions'),('profiles')) rels(object_name)
+ cross join (values ('SELECT')) privileges(privilege_name)
+ union all
+ select role_name,object_name,privilege_name
+ from (values ('anon'),('authenticated')) roles(role_name)
+ cross join (values ('case_solutions'),('case_attempts'),('case_sessions'),('case_progress')) rels(object_name)
+ cross join (values ('INSERT'),('UPDATE')) privileges(privilege_name)
 ), function_access(role_name,signature,expected) as (
  values
  ('anon','public.daily_case_releases()',true),
@@ -29,6 +39,10 @@ union all
 select role_name||' '||privilege_name||' public.'||object_name,
  coalesce(has_table_privilege(role_name,to_regclass('public.'||object_name),privilege_name)=expected,false)
  from table_access
+union all
+select role_name||' cannot '||privilege_name||' any column in public.'||object_name,
+ coalesce(not has_any_column_privilege(role_name,to_regclass('public.'||object_name),privilege_name),false)
+ from protected_columns
 union all
 select role_name||' EXECUTE '||signature,
  coalesce(has_function_privilege(role_name,to_regprocedure(signature),'EXECUTE')=expected,false)
